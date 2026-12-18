@@ -7,8 +7,8 @@
 type FilterableNode = {
   readonly id: string;
   readonly parentIds: readonly string[];
-  readonly pipelineName?: string;
-  readonly isNonEpicIssue?: boolean;
+  readonly status?: string;
+  readonly isExternal?: boolean;
 };
 
 export type FilterResult<T> = {
@@ -116,10 +116,10 @@ function removeIssues<T extends FilterableNode>(
   };
 }
 
-export function removeNonEpicIssues<T extends FilterableNode>(
+export function removeExternalIssues<T extends FilterableNode>(
   graphData: readonly T[],
 ): FilterResult<T> {
-  return removeIssues(graphData, (node) => !!node.isNonEpicIssue);
+  return removeIssues(graphData, (node) => !!node.isExternal);
 }
 
 // Remove issues which have no parents and aren't the parent for any issues.
@@ -141,12 +141,12 @@ export function removeSelfContainedIssues<T extends FilterableNode>(
   };
 }
 
-function findNonPipelineParents<T extends FilterableNode>(
+function findParentsOutsideStatus<T extends FilterableNode>(
   node: T,
   graphData: readonly T[],
-  pipelineName: string,
+  status: string,
 ): T[] {
-  const nonPipelineParents: T[] = [];
+  const parentsOutsideStatus: T[] = [];
 
   node.parentIds?.forEach((parentId) => {
     const parent = graphData.find((node) => node.id === parentId);
@@ -155,29 +155,27 @@ function findNonPipelineParents<T extends FilterableNode>(
       return;
     }
 
-    if (parent.pipelineName === pipelineName) {
-      nonPipelineParents.push(
-        ...findNonPipelineParents(parent, graphData, pipelineName),
+    if (parent.status === status) {
+      parentsOutsideStatus.push(
+        ...findParentsOutsideStatus(parent, graphData, status),
       );
     } else {
-      nonPipelineParents.push(parent);
+      parentsOutsideStatus.push(parent);
     }
   });
 
-  return nonPipelineParents;
+  return parentsOutsideStatus;
 }
 
 /**
- * Removes the pipeline's issues, making the issues they blocked depend on
+ * Removes the issues with the status, making the issues they blocked depend on
  * those that blocked them instead.
  */
-export function removePipelineIssues<T extends FilterableNode>(
+export function removeStatusIssues<T extends FilterableNode>(
   graphData: readonly T[],
-  pipelineName: string,
+  status: string,
 ): FilterResult<T> {
-  const removed = graphData.filter(
-    (node) => node.pipelineName === pipelineName,
-  );
+  const removed = graphData.filter((node) => node.status === status);
 
   if (!removed.length) {
     return { graphData, removed };
@@ -204,7 +202,7 @@ export function removePipelineIssues<T extends FilterableNode>(
             return;
           }
 
-          findNonPipelineParents(removedNode, graphData, pipelineName).forEach(
+          findParentsOutsideStatus(removedNode, graphData, status).forEach(
             ({ id }) => {
               if (!parentIds.includes(id)) {
                 parentIds.push(id);

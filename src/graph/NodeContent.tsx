@@ -1,16 +1,19 @@
 import { memo } from "react";
 
-import { pipelineAbbreviations } from "./constants";
-import { getCombinedSprints } from "./geometry";
+import { getCombinedIterations } from "./geometry";
 import { createMeasurer, truncate, wrapLines } from "./text";
-import type { GraphNodeData } from "./types";
+import type { GraphNodeData, StatusAbbreviations } from "./types";
 
 const padding = 3;
 
-function getPipelineAbbreviation(pipelineName: string) {
+/** The status's abbreviation, or else its initials. */
+export function getStatusAbbreviation(
+  status: string,
+  abbreviations: StatusAbbreviations,
+) {
   return (
-    pipelineAbbreviations[pipelineName] ||
-    (pipelineName.match(/\b([A-Za-z0-9])/g) || []).join("").toUpperCase()
+    abbreviations[status] ||
+    (status.match(/\b([A-Za-z0-9])/g) || []).join("").toUpperCase()
   );
 }
 
@@ -21,6 +24,7 @@ interface NodeContentProps {
   textColor: string;
   showIssueEstimates: boolean;
   showIssueSprints: boolean;
+  statusAbbreviations: StatusAbbreviations;
 }
 
 interface LabelProps {
@@ -65,16 +69,17 @@ export const SimpleNodeContent = memo(function SimpleNodeContent({
   textColor,
   showIssueEstimates,
   showIssueSprints,
+  statusAbbreviations,
 }: NodeContentProps) {
   const left = -rectWidth / 2 + padding;
   const right = rectWidth / 2 - padding;
-  const pipelineNameRowY = rectHeight / 2 - 5;
+  const statusRowY = rectHeight / 2 - 5;
 
   return (
     <>
       {showIssueSprints && (
         <Label x={left} y={-rectHeight / 2 + 6} size={6} fill={textColor}>
-          {getCombinedSprints(data.sprints)}
+          {getCombinedIterations(data.iterations)}
         </Label>
       )}
 
@@ -86,35 +91,29 @@ export const SimpleNodeContent = memo(function SimpleNodeContent({
           anchor="middle"
           fill={textColor}
         >
-          {data.id}
+          {data.displayId}
         </Label>
       </a>
 
       {showIssueEstimates && (
-        <Label x={left} y={pipelineNameRowY} size={8} fill={textColor}>
+        <Label x={left} y={statusRowY} size={8} fill={textColor}>
           {data.estimate}
         </Label>
       )}
 
       <Label
         x={right}
-        y={pipelineNameRowY}
+        y={statusRowY}
         size={8}
         bold
         anchor="end"
         fill={textColor}
       >
-        {getPipelineAbbreviation(data.pipelineName)}
+        {getStatusAbbreviation(data.status, statusAbbreviations)}
       </Label>
 
-      {data.isNonEpicIssue && (
-        <Label
-          y={pipelineNameRowY}
-          size={5}
-          bold
-          anchor="middle"
-          fill={textColor}
-        >
+      {data.isExternal && (
+        <Label y={statusRowY} size={5} bold anchor="middle" fill={textColor}>
           External
         </Label>
       )}
@@ -133,6 +132,7 @@ export const DetailedNodeContent = memo(function DetailedNodeContent({
   textColor,
   showIssueEstimates,
   showIssueSprints,
+  statusAbbreviations,
 }: NodeContentProps) {
   const left = -rectWidth / 2 + padding;
   const right = rectWidth / 2 - padding;
@@ -174,7 +174,7 @@ export const DetailedNodeContent = memo(function DetailedNodeContent({
 
       <a href={data.htmlUrl}>
         <Label x={left} y={issueNumberRowY} size={5} bold fill={textColor}>
-          {data.id}
+          {data.displayId}
         </Label>
       </a>
 
@@ -186,10 +186,10 @@ export const DetailedNodeContent = memo(function DetailedNodeContent({
         anchor="end"
         fill={textColor}
       >
-        {getPipelineAbbreviation(data.pipelineName)}
+        {getStatusAbbreviation(data.status, statusAbbreviations)}
       </Label>
 
-      {data.isNonEpicIssue && (
+      {data.isExternal && (
         <Label
           y={issueNumberRowY}
           size={5}
@@ -203,7 +203,7 @@ export const DetailedNodeContent = memo(function DetailedNodeContent({
 
       {showIssueSprints && (
         <Label x={left} y={rectHeight / 2 - 5} size={5} fill={textColor}>
-          {getCombinedSprints(data.sprints)}
+          {getCombinedIterations(data.iterations)}
         </Label>
       )}
     </>

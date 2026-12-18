@@ -115,7 +115,7 @@ function findNodeAtPoint(
  * - Drag the handle at the end of an edge to another node, to retarget it.
  * - Click the button in the middle of an edge to delete it.
  *
- * Edits only change the graph in memory; they're applied to Zenhub
+ * Edits only change the graph in memory; they're applied to the service
  * separately.
  */
 export function useDependencyEdit({

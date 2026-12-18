@@ -1,5 +1,5 @@
 /**
- * Timings for the animated switch from one epic's graph to another's.
+ * Timings for the animated switch from one root issue's graph (e.g. an epic's) to another's.
  *
  * The old graph unwinds from the bottom up: the deepest issues go first, and
  * each edge retracts to its source as its target goes. Then the new graph

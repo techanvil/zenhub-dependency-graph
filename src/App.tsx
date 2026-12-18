@@ -20,9 +20,16 @@ import Header from "./components/Header/Header";
 import SettingsModal from "./components/SettingsModal/SettingsModal";
 import SVG from "./components/SVG/SVG";
 import Panel from "./Panel";
-import { APIKeyAtom, undoCoordinateOverridesAtom, store } from "./store/atoms";
+import {
+  APIKeyAtom,
+  providerMetaAtom,
+  undoCoordinateOverridesAtom,
+  store,
+} from "./store/atoms";
 import type { AppAuthentication, AppPanel } from "./app-types";
 import { useColorModeSync } from "./hooks/useColorModeSync";
+import { useContainerStatuses } from "./hooks/useContainerStatuses";
+import { useSyncScopedParameters } from "./hooks/useSyncScopedParameters";
 
 // Responsive popover styling. See https://github.com/chakra-ui/chakra-ui/issues/2609
 export const theme = extendTheme({
@@ -62,10 +69,13 @@ interface AppProps {
 
 function AppContent({ authentication, panel }: AppProps) {
   useColorModeSync();
+  useContainerStatuses();
+  useSyncScopedParameters();
 
   const { isOpen, onOpen, onClose } = useDisclosure();
 
   const APIKey = useAtomValue(APIKeyAtom);
+  const { auth } = useAtomValue(providerMetaAtom);
 
   const { undo, redo, canUndo, canRedo } = useAtomValue(
     undoCoordinateOverridesAtom,
@@ -110,7 +120,7 @@ function AppContent({ authentication, panel }: AppProps) {
           ) : (
             <Box p={4}>
               <p>
-                Please add your <strong>Zenhub API key</strong> in{" "}
+                Please add your <strong>{auth.label}</strong> in{" "}
                 {authentication ? (
                   <strong>User &gt; Settings</strong>
                 ) : (
@@ -120,12 +130,8 @@ function AppContent({ authentication, panel }: AppProps) {
               </p>
               <p>
                 To generate your Personal API Key, go to the{" "}
-                <Link
-                  href="https://app.zenhub.com/settings/tokens"
-                  isExternal
-                  color="teal.500"
-                >
-                  API section of your Zenhub Dashboard
+                <Link href={auth.helpUrl} isExternal color="teal.500">
+                  {auth.helpLabel}
                 </Link>
                 .
               </p>

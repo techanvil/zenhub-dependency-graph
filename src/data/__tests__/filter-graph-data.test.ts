@@ -10,11 +10,12 @@ const node = (
   extra: Partial<GraphNodeData> = {},
 ): GraphNodeData => ({
   id,
+  displayId: id,
   parentIds,
   title: `Issue ${id}`,
   htmlUrl: `https://example.com/${id}`,
   assignees: [],
-  pipelineName: "Open",
+  status: "Open",
   ...extra,
 });
 
@@ -28,9 +29,9 @@ describe("filterGraphData", () => {
     const fetched = deepFreeze([
       node("a"),
       node("b", ["a", "x"]),
-      node("x", [], { isNonEpicIssue: true }),
+      node("x", [], { isExternal: true }),
       node("lonely"),
-      node("h", ["b"], { pipelineName: "Done" }),
+      node("h", ["b"], { status: "Done" }),
       node("c", ["h"]),
     ]);
 
@@ -41,7 +42,7 @@ describe("filterGraphData", () => {
       null,
     );
 
-    expect(result.nonEpicIssues?.map(({ id }) => id)).toEqual(["x"]);
+    expect(result.externalIssues?.map(({ id }) => id)).toEqual(["x"]);
     expect(result.selfContainedIssues?.map(({ id }) => id)).toEqual(["lonely"]);
     expect(result.hiddenIssues.map(({ id }) => id)).toEqual(["h"]);
     expect(result.baseline.map(({ id }) => id)).toEqual(["a", "b", "c"]);
@@ -56,7 +57,7 @@ describe("filterGraphData", () => {
     const result = filterGraphData(fetched, noFilters, {}, null);
     expect(result.baseline).not.toBe(fetched);
     expect(result.baseline).toEqual(fetched);
-    expect(result.nonEpicIssues).toBeUndefined();
+    expect(result.externalIssues).toBeUndefined();
   });
 
   it("makes pending edits again on the current graph only", () => {

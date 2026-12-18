@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { SelectInstance } from "chakra-react-select";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
@@ -38,83 +38,47 @@ import {
   Wrap,
   WrapItem,
 } from "@chakra-ui/react";
-import { AsyncSelect, CreatableSelect, Select } from "chakra-react-select";
+import { Select } from "chakra-react-select";
 
 /**
  * Internal dependencies
  */
-import {
-  clearGraphCache,
-  getAllOrganizations,
-  getAllEpics,
-  getWorkspaces,
-  getEpicInfo,
-} from "../../data/graph-data";
-import { isEmpty } from "../../utils/common";
+import { capitalize } from "../../utils/common";
 import {
   activePaneAtom,
-  APIKeyAtom,
   appSettingsAtom,
   baselineGraphDataAtom,
+  containerAtom,
   coordinateOverridesAtom,
   currentGraphDataAtom,
-  epicAtom,
+  externalIssuesAtom,
   focusedIssueIdAtom,
   hiddenIssuesAtom,
-  nonEpicIssuesAtom,
+  iterationAtom,
   PANES,
   type Pane,
+  providerIdAtom,
+  rootAtom,
+  rootIssueTitleAtom,
   selfContainedIssuesAtom,
-  sprintAtom,
-  workspaceAtom,
 } from "../../store/atoms";
 import { copyPNG, downloadSVG } from "../../utils/svg";
-import PageTitle from "../PageTitle";
 import {
   applyPendingDependencyOps,
   computePendingDependencyOps,
 } from "../../data/dependency-changes";
+import { providers, useProvider } from "../../providers";
+import { isProviderId } from "../../providers/meta";
+import type { Option } from "../ScopePicker/options";
 import type { AppAuthentication, AppPanel } from "../../app-types";
 import type { GraphData, GraphNodeData } from "../../graph/types";
-
-interface Option<Value = string> {
-  label: string;
-  value: Value;
-}
-
-type Workspace = Awaited<ReturnType<typeof getWorkspaces>>[number];
-
-type WorkspaceOption = Option & Omit<Workspace, "id">;
-
-interface SprintOption extends Option {
-  name: string | null | undefined;
-}
-
-type EpicOption = Option<number>;
 
 function pluralise(count: number, singular: string, plural: string) {
   return count === 1 ? singular : plural;
 }
 
-function sortOptions(
-  { label: a }: { label: string },
-  { label: b }: { label: string },
-) {
-  return a.localeCompare(b);
-}
-
-function entityToOption({
-  name,
-  id,
-}: {
-  name: string | null | undefined;
-  id: string;
-}): Option {
-  return { label: name ?? "", value: id };
-}
-
 function getOpenIssueCount(issues: readonly GraphNodeData[]) {
-  return issues.filter(({ pipelineName }) => pipelineName !== "Closed").length;
+  return issues.filter(({ isClosed }) => !isClosed).length;
 }
 
 function usePageTitle(title: string) {
@@ -136,31 +100,16 @@ export default function Header({
   authentication,
   panel,
 }: HeaderProps) {
-  const [organizationOptions, setOrganizationOptions] = useState<Option[]>([]);
-  const [chosenOrganization, setChosenOrganization] = useState<Option | null>(
-    null,
-  );
-  const [chosenWorkspace, setChosenWorkspace] =
-    useState<WorkspaceOption | null>(null);
-  // `false` until loaded, for no default options.
-  const [workspaceOptions, setWorkspaceOptions] = useState<
-    WorkspaceOption[] | false
-  >(false);
-  const [epicOptions, setEpicOptions] = useState<EpicOption[]>([]);
-  const [chosenEpic, setChosenEpic] = useState<EpicOption | null>(null);
-  const [sprintOptions, setSprintOptions] = useState<SprintOption[]>([]);
-  const [chosenSprint, setChosenSprint] = useState<SprintOption | null>(null);
+  const provider = useProvider();
+  const { terms } = provider;
+  const rootIssueTitle = useAtomValue(rootIssueTitleAtom);
 
-  const nonEpicIssues = useAtomValue(nonEpicIssuesAtom);
+  const externalIssues = useAtomValue(externalIssuesAtom);
   const selfContainedIssues = useAtomValue(selfContainedIssuesAtom);
   const hiddenIssues = useAtomValue(hiddenIssuesAtom);
   const [activePane, setActivePane] = useAtom(activePaneAtom);
 
-  const APIKey = useAtomValue(APIKeyAtom);
   const appSettings = useAtomValue(appSettingsAtom);
-  const [workspace, saveWorkspace] = useAtom(workspaceAtom);
-  const [epic, saveEpic] = useAtom(epicAtom);
-  const [sprint, saveSprint] = useAtom(sprintAtom);
   const baselineGraphData = useAtomValue(baselineGraphDataAtom);
   const currentGraphData = useAtomValue(currentGraphDataAtom);
   const setBaselineGraphData = useSetAtom(baselineGraphDataAtom);
@@ -243,218 +192,16 @@ export default function Header({
     currentGraphData,
   );
 
-  const setChosenWorkspaceAndSprint = useCallback(
-    (workspace: WorkspaceOption | null) => {
-      setChosenWorkspace(workspace);
-
-      if (workspace === null) {
-        setSprintOptions([]);
-        setChosenSprint(null);
-        return;
-      }
-
-      const sprintOptions: SprintOption[] = workspace.sprints
-        .map(({ name, id: value }) => ({
-          name,
-          label:
-            name === workspace.activeSprint?.name
-              ? `${name} (current)`
-              : (name ?? ""),
-          value,
-        }))
-        .sort(sortOptions);
-
-      setSprintOptions(sprintOptions);
-
-      const currentSprint = sprintOptions.find(({ name }) => name === sprint);
-      if (currentSprint) {
-        setChosenSprint(currentSprint);
-      } else {
-        setChosenSprint(null);
-      }
-    },
-    [sprint],
-  );
-
-  useEffect(() => {
-    if (isEmpty(APIKey)) {
-      return;
-    }
-
-    const controller = new AbortController();
-    const { signal } = controller;
-
-    getAllOrganizations(signal)
-      .then((organizations) =>
-        setOrganizationOptions(
-          organizations.map(entityToOption).sort(sortOptions),
-        ),
-      )
-      .catch((err) => {
-        console.log("getGraphData error", err);
-        setOrganizationOptions([]);
-      });
-
-    return () => controller.abort("getAllOrganizations");
-  }, [workspace, APIKey]);
-
-  const loadOptions = useCallback(
-    async function loadOptions(
-      workspaceName: string,
-      // FIXME: Use a shared signal, remove this default value.
-      signal: AbortSignal = new AbortController().signal,
-    ): Promise<WorkspaceOption[]> {
-      if (isEmpty(workspaceName) || workspaceName.length < 2) {
-        return [];
-      }
-
-      const workspaces = await getWorkspaces(workspaceName, signal);
-
-      let options: WorkspaceOption[] = workspaces
-        .map(
-          ({
-            name,
-            id,
-            zenhubOrganizationId,
-            zenhubOrganizationName,
-            sprints,
-            activeSprint,
-          }) => ({
-            label: `${name} (${zenhubOrganizationName})`,
-            value: id,
-            name,
-            zenhubOrganizationId,
-            zenhubOrganizationName,
-            sprints,
-            activeSprint,
-          }),
-        )
-        .sort(sortOptions);
-
-      if (chosenOrganization) {
-        options = options.filter(
-          ({ zenhubOrganizationName }) =>
-            zenhubOrganizationName === chosenOrganization?.label,
-        );
-      }
-
-      return options;
-    },
-    [chosenOrganization],
-  );
-
-  useEffect(() => {
-    if (isEmpty(APIKey) || isEmpty(workspace)) {
-      return;
-    }
-
-    const controller = new AbortController();
-    const { signal } = controller;
-
-    loadOptions(workspace, signal)
-      .then((options) => {
-        setWorkspaceOptions(options);
-
-        if (options.length === 1) {
-          setChosenWorkspaceAndSprint(options[0]);
-
-          const organization = organizationOptions.find(
-            ({ label }) => label === options[0].zenhubOrganizationName,
-          );
-
-          if (organization) {
-            setChosenOrganization(organization);
-          }
-        }
-      })
-      .catch((err) => {
-        console.log("getGraphData error", err);
-        setWorkspaceOptions([]);
-      });
-
-    return () => controller.abort("loadOptions");
-  }, [
-    APIKey,
-    organizationOptions,
-    loadOptions,
-    workspace,
-    setChosenWorkspaceAndSprint,
-  ]);
-
-  useEffect(() => {
-    if (
-      isEmpty(APIKey) ||
-      !chosenWorkspace ||
-      isEmpty(chosenWorkspace.zenhubOrganizationId)
-    ) {
-      return;
-    }
-
-    const controller = new AbortController();
-    const { signal } = controller;
-
-    getAllEpics(
-      chosenWorkspace.value,
-      chosenWorkspace.zenhubOrganizationId,
-      signal,
-    )
-      .then((epics) => {
-        const visibleEpics = appSettings.showClosedEpics
-          ? epics
-          : epics.filter(({ closedAt }) => closedAt === null);
-
-        const options: EpicOption[] = visibleEpics
-          .map(({ title: label, number: value }) => ({
-            label,
-            value,
-          }))
-          .sort(sortOptions);
-
-        setEpicOptions(options);
-
-        const currentEpic = options.find(({ value }) => value === epic);
-        if (currentEpic) {
-          setChosenEpic(currentEpic);
-          return;
-        }
-
-        if (!epic) {
-          return;
-        }
-
-        // The epic isn't in the list (e.g. it was entered by issue number, or
-        // is closed and closed epics are hidden), so look it up directly.
-        getEpicInfo(workspace, epic, signal)
-          .then((epicInfo) => {
-            setChosenEpic({
-              label: epicInfo?.title ?? `#${epic}`,
-              value: epic,
-            });
-          })
-          .catch((err) => {
-            console.log("getEpicInfo error", err);
-          });
-      })
-      .catch((err) => {
-        console.log("getGraphData error", err);
-        setEpicOptions([]);
-      });
-
-    return () => controller.abort("getAllEpics");
-  }, [APIKey, appSettings.showClosedEpics, chosenWorkspace, epic, workspace]);
-
-  const extraWorkspaceProps = chosenOrganization
-    ? {
-        placeholder: "Enter workspace name",
-      }
-    : {};
-
   function setPane(pane: Pane) {
     const newPane = activePane === pane ? PANES.NONE : pane;
     setActivePane(newPane);
   }
 
-  usePageTitle(chosenEpic ? `Epic: ${chosenEpic.label} - ZDG` : "ZDG");
+  usePageTitle(
+    rootIssueTitle
+      ? `${capitalize(terms.root)}: ${rootIssueTitle} - ZDG`
+      : "ZDG",
+  );
 
   async function onApplyChanges() {
     if (isApplyingChanges) return;
@@ -468,6 +215,7 @@ export default function Header({
           baseline: baselineGraphData,
           current: currentGraphData,
           ops: pendingOps,
+          writer: provider.dependencies,
         });
 
       // Clear pending by treating the now-applied graph as baseline.
@@ -517,64 +265,17 @@ export default function Header({
           <Container py={{ base: "4", lg: "5" }} maxW="100%">
             <Wrap justify="space-between" overflow="visible">
               <WrapItem alignItems="center">
-                <Heading as="h4" size="md" title="Zenhub Dependency Graph">
+                <Heading
+                  as="h4"
+                  size="md"
+                  title={`${provider.name} Dependency Graph`}
+                >
                   ZDG
                 </Heading>
               </WrapItem>
               <HStack>
-                <FormControl>
-                  <Box w="200px">
-                    <Select
-                      options={organizationOptions}
-                      value={chosenOrganization}
-                      onChange={(organization) => {
-                        setChosenOrganization(organization);
-                        setWorkspaceOptions([]);
-                        setChosenWorkspaceAndSprint(null);
-                        saveWorkspace("");
-                        setEpicOptions([]);
-                        setChosenEpic(null);
-                        saveEpic("");
-                      }}
-                    />
-                  </Box>
-                </FormControl>
-                <FormControl>
-                  <Box w="200px">
-                    <AsyncSelect
-                      // cacheOptions
-                      loadOptions={(workspaceName) =>
-                        loadOptions(workspaceName)
-                      }
-                      defaultOptions={workspaceOptions}
-                      value={chosenWorkspace}
-                      onChange={(workspace) => {
-                        if (!workspace) return;
-                        setChosenWorkspaceAndSprint(workspace);
-                        saveWorkspace(workspace.name ?? "");
-                      }}
-                      {...extraWorkspaceProps}
-                    />
-                  </Box>
-                </FormControl>
-                <FormControl>
-                  <Box w="200px">
-                    <Select
-                      options={sprintOptions}
-                      value={chosenSprint}
-                      onChange={(chosenSprint) => {
-                        console.log({ chosenSprint });
-                        if (!chosenSprint) return;
-                        saveSprint(chosenSprint.name ?? "");
-                      }}
-                    />
-                  </Box>
-                </FormControl>
-                <SelectEpicControl
-                  epicOptions={epicOptions}
-                  chosenEpic={chosenEpic}
-                  setChosenEpic={setChosenEpic}
-                />
+                <ProviderSelect />
+                <provider.ScopePicker />
               </HStack>
               <WrapItem
                 alignItems="center"
@@ -583,11 +284,11 @@ export default function Header({
               >
                 <VStack spacing="0">
                   {!appSettings.showNonEpicIssues &&
-                    !!nonEpicIssues?.length && (
+                    !!externalIssues?.length && (
                       <Text color="tomato" fontSize="small">
-                        <b>{nonEpicIssues.length}</b> non-epic{" "}
-                        {pluralise(nonEpicIssues.length, "issue", "issues")}{" "}
-                        hidden (<b>{getOpenIssueCount(nonEpicIssues)}</b> open)
+                        <b>{externalIssues.length}</b> non-{terms.root}{" "}
+                        {pluralise(externalIssues.length, "issue", "issues")}{" "}
+                        hidden (<b>{getOpenIssueCount(externalIssues)}</b> open)
                       </Text>
                     )}
                   {!appSettings.showSelfContainedIssues &&
@@ -607,8 +308,8 @@ export default function Header({
                     <Text color="tomato" fontSize="small">
                       <b>{hiddenIssues.length}</b>{" "}
                       {pluralise(hiddenIssues.length, "issue", "issues")} hidden
-                      by pipeline (<b>{getOpenIssueCount(hiddenIssues)}</b>{" "}
-                      open)
+                      by {terms.status} (
+                      <b>{getOpenIssueCount(hiddenIssues)}</b> open)
                     </Text>
                   )}
                 </VStack>
@@ -676,7 +377,7 @@ export default function Header({
                     )}
                     <MenuItem
                       onClick={() =>
-                        downloadSVG(chosenEpic?.label ?? "", {
+                        downloadSVG(rootIssueTitle ?? "", {
                           includeBackground:
                             appSettings.includeBackgroundWhenExporting,
                         })
@@ -720,8 +421,8 @@ export default function Header({
           <AlertDialogContent>
             <AlertDialogHeader>Reset layout</AlertDialogHeader>
             <AlertDialogBody>
-              This will reset the epic layout to its default positions. Any
-              manual positioning will be lost.
+              This will reset the {terms.root} layout to its default positions.
+              Any manual positioning will be lost.
             </AlertDialogBody>
             <AlertDialogFooter>
               <Button ref={resetLayoutCancelRef} onClick={onResetLayoutClose}>
@@ -752,7 +453,7 @@ export default function Header({
             <AlertDialogHeader>Flush cache</AlertDialogHeader>
             <AlertDialogBody>
               This will clear all cached graph data. The next graph load will
-              make fresh requests to the Zenhub API.
+              make fresh requests to the {provider.name} API.
             </AlertDialogBody>
             <AlertDialogFooter>
               <Button ref={flushCacheCancelRef} onClick={onFlushCacheClose}>
@@ -762,7 +463,7 @@ export default function Header({
                 colorScheme="blue"
                 ml={3}
                 onClick={() => {
-                  clearGraphCache();
+                  provider.clearCache();
                   onFlushCacheClose();
                 }}
               >
@@ -819,7 +520,7 @@ function FoundIssueTag({
 }) {
   const currentGraphData = useAtomValue(currentGraphDataAtom);
   const issue = currentGraphData?.find(({ id }) => id === issueId);
-  const label = issue ? `${issue.id} ${issue.title}` : issueId;
+  const label = issue ? `${issue.displayId} ${issue.title}` : issueId;
 
   return (
     <WrapItem alignItems="center">
@@ -845,9 +546,9 @@ function FindIssueModal({
 
   const options = useMemo(
     () =>
-      (currentGraphData || []).map(({ id, title }) => ({
+      (currentGraphData || []).map(({ id, displayId, title }) => ({
         value: id,
-        label: `${id} ${title}`,
+        label: `${displayId} ${title}`,
       })),
     [currentGraphData],
   );
@@ -890,58 +591,39 @@ function FindIssueModal({
   );
 }
 
-function parseIssueNumber(input: string) {
-  const trimmed = input.trim().replace(/^#/, "");
-  return /^\d+$/.test(trimmed) ? parseInt(trimmed, 10) : null;
-}
+/**
+ * Chooses the service to graph issues from. Only shown when there's a choice.
+ */
+function ProviderSelect() {
+  const [providerId, saveProviderId] = useAtom(providerIdAtom);
+  const saveContainer = useSetAtom(containerAtom);
+  const saveRoot = useSetAtom(rootAtom);
+  const saveIteration = useSetAtom(iterationAtom);
 
-function SelectEpicControl({
-  epicOptions,
-  chosenEpic,
-  setChosenEpic,
-}: {
-  epicOptions: EpicOption[];
-  chosenEpic: EpicOption | null;
-  setChosenEpic: (epic: EpicOption) => void;
-}) {
-  const saveEpic = useSetAtom(epicAtom);
+  const options: Option[] = Object.values(providers).map(({ id, name }) => ({
+    label: name,
+    value: id,
+  }));
 
-  function selectEpic(epicNumber: number) {
-    // Clear the coordinate overrides from the query string when changing epics,
-    // so the coords for the new epic can be loaded from localStorage.
-    // TODO, a big refactor is needed to handle params and state better.
-    const url = new URL(window.location.href);
-    url.searchParams.delete("coordinateOverrides");
-    window.history.pushState({}, "", url);
-
-    saveEpic(epicNumber);
+  if (options.length < 2) {
+    return null;
   }
 
   return (
     <FormControl>
-      <Box w="200px">
-        <CreatableSelect
-          options={epicOptions}
-          value={chosenEpic}
-          placeholder="Epic, or issue #..."
-          isValidNewOption={(input) => {
-            const issueNumber = parseIssueNumber(input);
-            return (
-              issueNumber !== null &&
-              !epicOptions.some(({ value }) => value === issueNumber)
-            );
-          }}
-          formatCreateLabel={(input) => `Use issue #${parseIssueNumber(input)}`}
-          onCreateOption={(input) => {
-            // Only called for inputs `isValidNewOption` accepts, which parse.
-            const issueNumber = parseIssueNumber(input)!;
-            // Show the number until the issue title has been fetched.
-            setChosenEpic({ label: `#${issueNumber}`, value: issueNumber });
-            selectEpic(issueNumber);
-          }}
-          onChange={(chosenEpic) => {
-            if (!chosenEpic) return;
-            selectEpic(chosenEpic.value);
+      <Box w="140px">
+        <Select
+          options={options}
+          value={options.find(({ value }) => value === providerId)}
+          onChange={(option) => {
+            if (!option || !isProviderId(option.value)) return;
+            if (option.value === providerId) return;
+
+            // What's chosen in one service means nothing in another.
+            saveContainer("");
+            saveRoot("");
+            saveIteration("");
+            saveProviderId(option.value);
           }}
         />
       </Box>

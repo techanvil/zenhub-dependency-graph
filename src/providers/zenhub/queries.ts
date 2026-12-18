@@ -1,4 +1,4 @@
-import { graphql } from "../gql";
+import { graphql } from "./gql";
 
 export const getWorkspaceQueryDocument = graphql(`
   query GetWorkSpace($workspaceName: String!) {
@@ -39,6 +39,7 @@ export const getRepoAndPipelinesQueryDocument = graphql(`
       pipelinesConnection {
         nodes {
           id
+          name
         }
       }
     }

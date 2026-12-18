@@ -22,7 +22,6 @@ import {
  * Internal dependencies
  */
 import Graph from "../../graph/Graph";
-import { getGraphData } from "../../data/graph-data";
 import { computePendingDependencyOps } from "../../data/dependency-changes";
 import {
   filterGraphData,
@@ -34,20 +33,24 @@ import {
   APIKeyAtom,
   appSettingsAtom,
   baselineGraphDataAtom,
+  containerAtom,
   currentGraphDataAtom,
-  epicAtom,
   focusedIssueIdAtom,
+  graphStatusesAtom,
   hiddenIssuesAtom,
-  nonEpicIssuesAtom,
-  pipelineHiddenAtom,
+  externalIssuesAtom,
+  hiddenStatusesAtom,
+  iterationAtom,
+  providerIdAtom,
+  rootAtom,
+  rootKeyAtom,
   selfContainedIssuesAtom,
-  sprintAtom,
   store,
-  workspaceAtom,
 } from "../../store/atoms";
+import { useProvider } from "../../providers";
 import IssuePreviewPopup from "../IssuePreviewPopup/IssuePreviewPopup";
 import SelectionCountPill from "../SelectionCountPill/SelectionCountPill";
-import type { GraphData } from "../../graph/types";
+import type { GraphData, GraphNodeData } from "../../graph/types";
 
 function LoadingIndicator() {
   const bg = useColorModeValue("white", "gray.800");
@@ -78,7 +81,7 @@ function LoadingIndicator() {
 
 /**
  * The dependency edits made to the graph on show that haven't been applied
- * to Zenhub yet, as the edges they create and delete.
+ * to the service yet, as the edges they create and delete.
  */
 function getPendingEdges(): PendingEdges | null {
   const baseline = store.get(baselineGraphDataAtom);
@@ -101,16 +104,24 @@ function getPendingEdges(): PendingEdges | null {
  */
 function DroppedEditsDescription({
   dropped,
+  graphData,
 }: {
   dropped: readonly DroppedEdit[];
+  /** The graph the edits were made on, to name their issues from. */
+  graphData: GraphData;
 }) {
+  const displayIds = new Map(
+    graphData.map(({ id, displayId }) => [id, displayId]),
+  );
+  const name = (id: string) => `#${displayIds.get(id) ?? id}`;
+
   return (
     <>
       <Box as="ul" pl="4">
         {dropped.map(({ kind, sourceId, targetId, reason }) => (
           <li key={`${kind}:${sourceId}->${targetId}`}>
-            {kind === "create" ? "Adding" : "Removing"} #{sourceId} blocks #
-            {targetId}:{" "}
+            {kind === "create" ? "Adding" : "Removing"} {name(sourceId)} blocks{" "}
+            {name(targetId)}:{" "}
             {reason === "cycle"
               ? "it would make a cycle with dependencies now shown"
               : "it involves an issue that's now hidden"}
@@ -122,27 +133,38 @@ function DroppedEditsDescription({
   );
 }
 
+/** The statuses of the graph's issues, in the order they first come. */
+function getStatuses(graphData: readonly GraphNodeData[]) {
+  return [...new Set(graphData.map(({ status }) => status))];
+}
+
 export default function SVG() {
   const [loading, setLoading] = useState(false);
   // Bumped to fetch the graph again.
   const [fetchCount, setFetchCount] = useState(0);
-  // The epic of the graph on screen, which lags behind the selected epic while
-  // a new one loads.
-  const [graphEpic, setGraphEpic] = useState<number | "" | null>(null);
+  // Whose graph is on screen (see `rootKeyAtom`), which lags behind the
+  // chosen root issue while a new one loads.
+  const [graphRootKey, setGraphRootKey] = useState<string | null>(null);
 
-  const setNonEpicIssues = useSetAtom(nonEpicIssuesAtom);
+  const setExternalIssues = useSetAtom(externalIssuesAtom);
   const setSelfContainedIssues = useSetAtom(selfContainedIssuesAtom);
   const setHiddenIssues = useSetAtom(hiddenIssuesAtom);
   const setCurrentGraphData = useSetAtom(currentGraphDataAtom);
   const setBaselineGraphData = useSetAtom(baselineGraphDataAtom);
   const setFocusedIssueId = useSetAtom(focusedIssueIdAtom);
+  const setGraphStatuses = useSetAtom(graphStatusesAtom);
 
+  const provider = useProvider();
   const APIKey = useAtomValue(APIKeyAtom);
   const appSettings = useAtomValue(appSettingsAtom);
-  const workspace = useAtomValue(workspaceAtom);
-  const epic = useAtomValue(epicAtom);
-  const sprint = useAtomValue(sprintAtom);
-  const pipelineHidden = useAtomValue(pipelineHiddenAtom);
+  const providerId = useAtomValue(providerIdAtom);
+  const container = useAtomValue(containerAtom);
+  const root = useAtomValue(rootAtom);
+  const iteration = useAtomValue(iterationAtom);
+  const rootKey = useAtomValue(rootKeyAtom);
+  // Says which graph is chosen, to tell fetched data for it apart.
+  const graphKey = JSON.stringify([providerId, container, root, iteration]);
+  const hiddenStatuses = useAtomValue(hiddenStatusesAtom);
 
   // Settings fall into three groups. This one changes what's fetched...
   const { showNonEpicBlockedIssues } = appSettings;
@@ -153,11 +175,11 @@ export default function SVG() {
 
   const filterSettingsRef = useRef<{
     filters: { showNonEpicIssues: boolean; showSelfContainedIssues: boolean };
-    pipelineHidden: Record<string, boolean>;
+    hiddenStatuses: Record<string, boolean>;
   }>();
   filterSettingsRef.current = {
     filters: { showNonEpicIssues, showSelfContainedIssues },
-    pipelineHidden,
+    hiddenStatuses,
   };
 
   // The data as fetched, before filtering.
@@ -184,11 +206,11 @@ export default function SVG() {
       pendingEdges: PendingEdges | null = null,
     ) => {
       // Always set during render, before effects run.
-      const { filters, pipelineHidden } = filterSettingsRef.current!;
+      const { filters, hiddenStatuses } = filterSettingsRef.current!;
       const filtered = filterGraphData(
         fetchedGraphData,
         filters,
-        pipelineHidden,
+        hiddenStatuses,
         pendingEdges,
       );
 
@@ -197,20 +219,26 @@ export default function SVG() {
         const count = dropped.length;
         toast({
           title: `Discarded ${count} unapplied dependency change${count === 1 ? "" : "s"}`,
-          description: <DroppedEditsDescription dropped={dropped} />,
+          description: (
+            <DroppedEditsDescription
+              dropped={dropped}
+              graphData={fetchedGraphData}
+            />
+          ),
           status: "warning",
           duration: 8000,
           isClosable: true,
         });
       }
 
-      if (filtered.nonEpicIssues) {
-        setNonEpicIssues(filtered.nonEpicIssues);
+      if (filtered.externalIssues) {
+        setExternalIssues(filtered.externalIssues);
       }
       if (filtered.selfContainedIssues) {
         setSelfContainedIssues(filtered.selfContainedIssues);
       }
       setHiddenIssues(filtered.hiddenIssues);
+      setGraphStatuses(getStatuses(fetchedGraphData));
       setBaselineGraphData(filtered.baseline);
       setCurrentGraphData(filtered.current);
 
@@ -222,9 +250,10 @@ export default function SVG() {
     },
     [
       toast,
-      setNonEpicIssues,
+      setExternalIssues,
       setSelfContainedIssues,
       setHiddenIssues,
+      setGraphStatuses,
       setBaselineGraphData,
       setCurrentGraphData,
     ],
@@ -233,7 +262,6 @@ export default function SVG() {
   useEffect(() => {
     // Reloading the same graph, e.g. for a settings change, keeps unapplied
     // dependency edits. They don't carry over to a different graph.
-    const graphKey = JSON.stringify([workspace, epic, sprint]);
     let pendingEdges: PendingEdges | null = null;
     if (fetchedRef.current?.key === graphKey) {
       pendingEdges = getPendingEdges();
@@ -244,7 +272,7 @@ export default function SVG() {
     fetchedRef.current = null;
     fetchingRef.current = null;
 
-    if (isEmpty(APIKey) || isEmpty(workspace) || epic === "") {
+    if (isEmpty(APIKey) || isEmpty(container) || isEmpty(root)) {
       setLoading(false);
       return;
     }
@@ -252,26 +280,26 @@ export default function SVG() {
     fetchingRef.current = { key: graphKey, pendingEdges };
 
     setLoading(true);
-    // Reset baseline while loading a new graph so pending changes don't leak between epics/workspaces.
+    // Reset baseline while loading a new graph so pending changes don't leak between graphs.
     setBaselineGraphData(undefined);
 
     const controller = new AbortController();
     const { signal } = controller;
 
-    getGraphData(workspace, sprint, epic, { showNonEpicBlockedIssues }, signal)
-      .then((result) => {
-        if (!result) {
-          throw new Error("No graph data");
-        }
-        const { graphData } = result;
-
+    provider
+      .getGraphData(
+        { container, root, iteration },
+        { includeBlockedExternalIssues: showNonEpicBlockedIssues },
+        signal,
+      )
+      .then((graphData) => {
         if (signal.aborted) {
           return;
         }
         fetchingRef.current = null;
         // The searched-for issue may not be in the new graph.
         setFocusedIssueId(null);
-        setGraphEpic(epic);
+        setGraphRootKey(rootKey);
         showGraph(graphData, graphKey, pendingEdges);
       })
       .catch((err) => {
@@ -281,7 +309,8 @@ export default function SVG() {
           return;
         }
         fetchingRef.current = null;
-        setGraphEpic(epic);
+        setGraphRootKey(rootKey);
+        setGraphStatuses([]);
         setCurrentGraphData([]);
       })
       .finally(() => {
@@ -293,10 +322,13 @@ export default function SVG() {
 
     return () => controller.abort("getGraphData");
   }, [
-    workspace,
-    epic,
+    provider,
+    providerId,
+    container,
+    root,
+    rootKey,
     APIKey,
-    sprint,
+    iteration,
     showNonEpicBlockedIssues,
     fetchCount,
     showGraph,
@@ -317,11 +349,14 @@ export default function SVG() {
     const fetched = fetchedRef.current;
 
     // Nothing fetched yet, or a fetch is under way and will use the new filters.
-    if (!fetched) {
+    // Or the fetched data is for another graph: a different container can
+    // have different hidden statuses, and this runs before the effect that
+    // fetches the chosen graph, which will use them.
+    if (!fetched || fetched.key !== graphKey) {
       return;
     }
 
-    // Once changes have been applied to Zenhub, the fetched data is out of
+    // Once changes have been applied to the service, the fetched data is out of
     // date, so fetch it again.
     if (store.get(baselineGraphDataAtom) !== fetched.baseline) {
       setFetchCount((count) => count + 1);
@@ -329,7 +364,13 @@ export default function SVG() {
     }
 
     showGraph(fetched.graphData, fetched.key, getPendingEdges());
-  }, [showNonEpicIssues, showSelfContainedIssues, pipelineHidden, showGraph]);
+  }, [
+    showNonEpicIssues,
+    showSelfContainedIssues,
+    hiddenStatuses,
+    showGraph,
+    graphKey,
+  ]);
 
   // The graph stays on screen while it reloads, so the view doesn't jump or
   // flash, but it's dimmed and can't be edited until the new data is in.
@@ -342,7 +383,7 @@ export default function SVG() {
         transition="opacity 0.2s"
         aria-busy={loading}
       >
-        <Graph epic={graphEpic} loading={loading} />
+        <Graph rootKey={graphRootKey} loading={loading} />
       </Box>
       {loading && <LoadingIndicator />}
       <IssuePreviewPopup />

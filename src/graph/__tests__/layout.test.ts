@@ -12,11 +12,12 @@ const settings = {
 function issue(id: string, parentIds: string[] = []): GraphNodeData {
   return {
     id,
+    displayId: id,
     parentIds,
     title: `Issue ${id}`,
     htmlUrl: `https://example.com/${id}`,
     assignees: [],
-    pipelineName: "Backlog",
+    status: "Backlog",
   };
 }
 

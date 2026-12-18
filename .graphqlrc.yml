@@ -1,3 +1,7 @@
 # .graphqlrc.yml
-schema: 'schema.graphql'
-documents: 'src/**/*.{graphql,js,ts,jsx,tsx}'
+# One project per provider, as each has its own schema.
+projects:
+  zenhub:
+    schema: 'zenhub-schema.graphql'
+    documents: 'src/providers/zenhub/**/*.{graphql,js,ts,jsx,tsx}'
+    exclude: 'src/providers/zenhub/gql/**'

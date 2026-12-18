@@ -4,8 +4,8 @@ import {
   edgeKey,
   isAncestorOfNode,
   removeAncestors,
-  removeNonEpicIssues,
-  removePipelineIssues,
+  removeExternalIssues,
+  removeStatusIssues,
   removeSelfContainedIssues,
 } from "../filters";
 import { deepFreeze } from "../../test/deep-freeze";
@@ -13,8 +13,8 @@ import { deepFreeze } from "../../test/deep-freeze";
 type Node = {
   id: string;
   parentIds: string[];
-  pipelineName?: string;
-  isNonEpicIssue?: boolean;
+  status?: string;
+  isExternal?: boolean;
 };
 
 // Frozen, so a filter changing its input throws.
@@ -61,14 +61,14 @@ describe("removeAncestors", () => {
   });
 });
 
-describe("removeNonEpicIssues", () => {
+describe("removeExternalIssues", () => {
   it("removes external issues and links to them", () => {
     const data = graph([
       { id: "a", parentIds: [] },
-      { id: "x", parentIds: [], isNonEpicIssue: true },
+      { id: "x", parentIds: [], isExternal: true },
       { id: "b", parentIds: ["a", "x"] },
     ]);
-    const { graphData, removed } = removeNonEpicIssues(data);
+    const { graphData, removed } = removeExternalIssues(data);
     expect(ids(removed)).toEqual(["x"]);
     expect(ids(graphData)).toEqual(["a", "b"]);
     expect(graphData[0]).toBe(data[0]);
@@ -78,8 +78,11 @@ describe("removeNonEpicIssues", () => {
 
   it("returns the same graph when there's nothing to remove", () => {
     const data = chain();
-    expect(removeNonEpicIssues(data)).toEqual({ graphData: data, removed: [] });
-    expect(removeNonEpicIssues(data).graphData).toBe(data);
+    expect(removeExternalIssues(data)).toEqual({
+      graphData: data,
+      removed: [],
+    });
+    expect(removeExternalIssues(data).graphData).toBe(data);
   });
 });
 
@@ -94,14 +97,14 @@ describe("removeSelfContainedIssues", () => {
   });
 });
 
-describe("removePipelineIssues", () => {
-  it("removes the pipeline's issues and bridges over them", () => {
+describe("removeStatusIssues", () => {
+  it("removes the status's issues and bridges over them", () => {
     const data = graph([
-      { id: "a", parentIds: [], pipelineName: "Open" },
-      { id: "b", parentIds: ["a"], pipelineName: "Hidden" },
-      { id: "c", parentIds: ["b"], pipelineName: "Open" },
+      { id: "a", parentIds: [], status: "Open" },
+      { id: "b", parentIds: ["a"], status: "Hidden" },
+      { id: "c", parentIds: ["b"], status: "Open" },
     ]);
-    const { graphData, removed } = removePipelineIssues(data, "Hidden");
+    const { graphData, removed } = removeStatusIssues(data, "Hidden");
     expect(ids(removed)).toEqual(["b"]);
     expect(ids(graphData)).toEqual(["a", "c"]);
     expect(graphData[0]).toBe(data[0]);
@@ -111,13 +114,13 @@ describe("removePipelineIssues", () => {
 
   it("bridges over chains of hidden issues, without duplicates", () => {
     const data = graph([
-      { id: "a", parentIds: [], pipelineName: "Open" },
-      { id: "x", parentIds: [], pipelineName: "Open" },
-      { id: "h1", parentIds: ["a"], pipelineName: "Hidden" },
-      { id: "h2", parentIds: ["h1", "x"], pipelineName: "Hidden" },
-      { id: "c", parentIds: ["h1", "x", "h2"], pipelineName: "Open" },
+      { id: "a", parentIds: [], status: "Open" },
+      { id: "x", parentIds: [], status: "Open" },
+      { id: "h1", parentIds: ["a"], status: "Hidden" },
+      { id: "h2", parentIds: ["h1", "x"], status: "Hidden" },
+      { id: "c", parentIds: ["h1", "x", "h2"], status: "Open" },
     ]);
-    const { graphData } = removePipelineIssues(data, "Hidden");
+    const { graphData } = removeStatusIssues(data, "Hidden");
     expect(byId(graphData, "c").parentIds).toEqual(["x", "a"]);
   });
 });

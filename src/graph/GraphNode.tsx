@@ -1,7 +1,7 @@
 import { memo } from "react";
 
 import { DetailedNodeContent, SimpleNodeContent } from "./NodeContent";
-import type { GraphNodeData } from "./types";
+import type { GraphNodeData, StatusAbbreviations } from "./types";
 
 export const INFO_ICON_RADIUS = 7;
 const INFO_ICON_GAP = 3;
@@ -15,7 +15,8 @@ export interface GraphNodeProps {
   rectHeight: number;
   fill: string | undefined;
   textColor: string;
-  sprintOutlineColor: string;
+  chosenIterationOutlineColor: string;
+  statusAbbreviations: StatusAbbreviations;
   opacity: number;
   showIssueDetails: boolean;
   showIssueEstimates: boolean;
@@ -52,7 +53,8 @@ export const GraphNode = memo(function GraphNode({
   rectHeight,
   fill,
   textColor,
-  sprintOutlineColor,
+  chosenIterationOutlineColor,
+  statusAbbreviations,
   opacity,
   showIssueDetails,
   showIssueEstimates,
@@ -107,7 +109,7 @@ export const GraphNode = memo(function GraphNode({
       <rect {...rectProps} style={{ fill: "var(--zdg-node-bg)" }} />
 
       <g className={`zdg-issue zdg-issue-${id}`} opacity={opacity}>
-        {data.isChosenSprint && (
+        {data.isInChosenIteration && (
           <rect
             width={borderRectWidth}
             height={borderRectHeight}
@@ -115,7 +117,7 @@ export const GraphNode = memo(function GraphNode({
             ry={5}
             x={-borderRectWidth / 2}
             y={-borderRectHeight / 2}
-            fill={sprintOutlineColor}
+            fill={chosenIterationOutlineColor}
           />
         )}
 
@@ -128,6 +130,7 @@ export const GraphNode = memo(function GraphNode({
           textColor={textColor}
           showIssueEstimates={showIssueEstimates}
           showIssueSprints={showIssueSprints}
+          statusAbbreviations={statusAbbreviations}
         />
       </g>
 

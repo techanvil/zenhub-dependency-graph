@@ -1,7 +1,7 @@
 import {
   isAncestorOfNode,
-  removeNonEpicIssues,
-  removePipelineIssues,
+  removeExternalIssues,
+  removeStatusIssues,
   removeSelfContainedIssues,
 } from "../graph/filters";
 import { addDependency, removeDependency } from "../graph/graph-edits";
@@ -20,14 +20,14 @@ export type DroppedEdit = Edge & {
 };
 
 export type FilteredGraphData = {
-  /** The filtered graph as it is in Zenhub. */
+  /** The filtered graph as it is in the service. */
   baseline: GraphData;
   /** The filtered graph with the unapplied edits made again on it. */
   current: GraphData;
   /** The unapplied edits that couldn't be made again. */
   droppedEdits: DroppedEdit[];
   /** Issues removed by each filter, for those that are on. */
-  nonEpicIssues?: readonly GraphNodeData[];
+  externalIssues?: readonly GraphNodeData[];
   selfContainedIssues?: readonly GraphNodeData[];
   hiddenIssues: GraphNodeData[];
 };
@@ -94,16 +94,16 @@ export function filterGraphData(
     showNonEpicIssues,
     showSelfContainedIssues,
   }: { showNonEpicIssues: boolean; showSelfContainedIssues: boolean },
-  pipelineHidden: Record<string, unknown>,
+  hiddenStatuses: Record<string, unknown>,
   pendingEdges: PendingEdges | null,
 ): FilteredGraphData {
   let graphData = fetchedGraphData;
-  let nonEpicIssues;
+  let externalIssues;
   let selfContainedIssues;
   const hiddenIssues: GraphNodeData[] = [];
 
   if (!showNonEpicIssues) {
-    ({ graphData, removed: nonEpicIssues } = removeNonEpicIssues(graphData));
+    ({ graphData, removed: externalIssues } = removeExternalIssues(graphData));
   }
 
   if (!showSelfContainedIssues) {
@@ -111,14 +111,14 @@ export function filterGraphData(
       removeSelfContainedIssues(graphData));
   }
 
-  Object.keys(pipelineHidden).forEach((pipelineName) => {
+  Object.keys(hiddenStatuses).forEach((status) => {
     let removed;
-    ({ graphData, removed } = removePipelineIssues(graphData, pipelineName));
+    ({ graphData, removed } = removeStatusIssues(graphData, status));
     hiddenIssues.push(...removed);
   });
 
   // A fresh array each time, which `SVG` tells apart from a baseline set
-  // once changes are applied to Zenhub.
+  // once changes are applied to the service.
   const baseline = graphData === fetchedGraphData ? [...graphData] : graphData;
 
   // Both keep every dependency: hiding ancestor dependencies is only done for
@@ -131,7 +131,7 @@ export function filterGraphData(
     baseline,
     current,
     droppedEdits: dropped,
-    nonEpicIssues,
+    externalIssues,
     selfContainedIssues,
     hiddenIssues,
   };
