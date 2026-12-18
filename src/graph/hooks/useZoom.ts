@@ -13,6 +13,29 @@ const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 10;
 const BUTTON_ZOOM_FACTOR = 1.4;
 
+// The most one wheel event may zoom, as a power of 2 (2^0.25 ≈ 1.19x).
+const MAX_WHEEL_DELTA = 0.25;
+
+/**
+ * d3-zoom's default wheel delta, capped so that a single wheel event can't
+ * zoom by more than `MAX_WHEEL_DELTA`.
+ *
+ * d3 multiplies the delta by 10 when Ctrl is held, to make trackpad pinches
+ * (which arrive as Ctrl+wheel events with small deltas) feel responsive. A
+ * mouse wheel's Ctrl+wheel events carry ~100px deltas, though, so each notch
+ * zoomed by about 4x. Browsers also scale `deltaY` by the inverse of the page
+ * zoom, so a zoomed-out page made each notch bigger still. Pinches send many
+ * small deltas, which stay under the cap, so they're unaffected.
+ */
+function wheelDelta(event: WheelEvent) {
+  const delta =
+    -event.deltaY *
+    (event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002) *
+    (event.ctrlKey ? 10 : 1);
+
+  return Math.max(-MAX_WHEEL_DELTA, Math.min(MAX_WHEEL_DELTA, delta));
+}
+
 // Elements that handle their own dragging, so modifier-drags starting on
 // them mustn't pan.
 const NO_PAN_SELECTOR =
@@ -81,6 +104,7 @@ export function useZoom<T extends SVGSVGElement>({
   const zoomBehavior: ZoomBehavior<T, unknown> = useMemo(
     () =>
       d3Zoom<T, unknown>()
+        .wheelDelta(wheelDelta)
         .filter((event: any) => {
           if (event.type === "wheel" || event.type === "dblclick") {
             return true;
