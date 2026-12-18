@@ -1,10 +1,10 @@
 /**
  * Chooses the Zenhub organisation, workspace, sprint and epic to graph.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Box, FormControl } from "@chakra-ui/react";
-import { AsyncSelect, Select } from "chakra-react-select";
+import { Select } from "chakra-react-select";
 
 import { isEmpty } from "../../utils/common";
 import {
@@ -17,6 +17,7 @@ import {
 } from "../../store/atoms";
 import {
   entityToOption,
+  pickerSelectStyles,
   sortOptions,
   type Option,
 } from "../../components/ScopePicker/options";
@@ -25,14 +26,20 @@ import {
   type RootOption,
 } from "../../components/ScopePicker/RootIssueSelect";
 import {
+  findWorkspace,
   getAllEpics,
   getAllOrganizations,
   getEpicInfo,
-  getWorkspaces,
-  type Workspace,
+  getOrganizationWorkspaces,
+  getRecentlyViewedWorkspaceIds,
+  getWorkspaceSprints,
+  type OrganizationWorkspace,
 } from "./api";
-
-type WorkspaceOption = Option & Omit<Workspace, "id">;
+import {
+  WorkspaceSelect,
+  workspaceToOption,
+  type WorkspaceOption,
+} from "./WorkspaceSelect";
 
 interface SprintOption extends Option {
   name: string | null | undefined;
@@ -48,16 +55,14 @@ export default function ZenhubScopePicker() {
   const [chosenOrganization, setChosenOrganization] = useState<Option | null>(
     null,
   );
+  const [workspaces, setWorkspaces] = useState<OrganizationWorkspace[]>([]);
+  const [recentWorkspaceIds, setRecentWorkspaceIds] = useState<string[]>([]);
+  const [isLoadingWorkspaces, setIsLoadingWorkspaces] = useState(false);
   const [chosenWorkspace, setChosenWorkspace] =
     useState<WorkspaceOption | null>(null);
-  // `false` until loaded, for no default options.
-  const [workspaceOptions, setWorkspaceOptions] = useState<
-    WorkspaceOption[] | false
-  >(false);
   const [epicOptions, setEpicOptions] = useState<RootOption[]>([]);
   const [chosenEpic, setChosenEpic] = useState<RootOption | null>(null);
   const [sprintOptions, setSprintOptions] = useState<SprintOption[]>([]);
-  const [chosenSprint, setChosenSprint] = useState<SprintOption | null>(null);
 
   const APIKey = useAtomValue(APIKeyAtom);
   const appSettings = useAtomValue(appSettingsAtom);
@@ -66,42 +71,17 @@ export default function ZenhubScopePicker() {
   const [sprint, saveSprint] = useAtom(iterationAtom);
   const setRootIssueTitle = useSetAtom(rootIssueTitleAtom);
 
+  const chosenWorkspaceRef = useRef(chosenWorkspace);
+  chosenWorkspaceRef.current = chosenWorkspace;
+
+  const chosenSprint = useMemo(
+    () => sprintOptions.find(({ name }) => name === sprint) ?? null,
+    [sprintOptions, sprint],
+  );
+
   useEffect(() => {
     setRootIssueTitle(chosenEpic?.label ?? null);
   }, [chosenEpic, setRootIssueTitle]);
-
-  const setChosenWorkspaceAndSprint = useCallback(
-    (workspace: WorkspaceOption | null) => {
-      setChosenWorkspace(workspace);
-
-      if (workspace === null) {
-        setSprintOptions([]);
-        setChosenSprint(null);
-        return;
-      }
-
-      const sprintOptions: SprintOption[] = workspace.sprints
-        .map(({ name, id: value }) => ({
-          name,
-          label:
-            name === workspace.activeSprint?.name
-              ? `${name} (current)`
-              : (name ?? ""),
-          value,
-        }))
-        .sort(sortOptions);
-
-      setSprintOptions(sprintOptions);
-
-      const currentSprint = sprintOptions.find(({ name }) => name === sprint);
-      if (currentSprint) {
-        setChosenSprint(currentSprint);
-      } else {
-        setChosenSprint(null);
-      }
-    },
-    [sprint],
-  );
 
   useEffect(() => {
     if (isEmpty(APIKey)) {
@@ -112,101 +92,135 @@ export default function ZenhubScopePicker() {
     const { signal } = controller;
 
     getAllOrganizations(signal)
-      .then((organizations) =>
-        setOrganizationOptions(
-          organizations.map(entityToOption).sort(sortOptions),
-        ),
-      )
+      .then((organizations) => {
+        const options = organizations.map(entityToOption).sort(sortOptions);
+        setOrganizationOptions(options);
+
+        // With only one organization, there's nothing to choose.
+        if (options.length === 1) {
+          setChosenOrganization((chosen) => chosen ?? options[0]);
+        }
+      })
       .catch((err) => {
         console.log("getAllOrganizations error", err);
         setOrganizationOptions([]);
       });
 
     return () => controller.abort("getAllOrganizations");
-  }, [workspace, APIKey]);
+  }, [APIKey]);
 
-  const loadOptions = useCallback(
-    async function loadOptions(
-      workspaceName: string,
-      // FIXME: Use a shared signal, remove this default value.
-      signal: AbortSignal = new AbortController().signal,
-    ): Promise<WorkspaceOption[]> {
-      if (isEmpty(workspaceName) || workspaceName.length < 2) {
-        return [];
-      }
-
-      const workspaces = await getWorkspaces(workspaceName, signal);
-
-      let options: WorkspaceOption[] = workspaces
-        .map(
-          ({
-            name,
-            id,
-            zenhubOrganizationId,
-            zenhubOrganizationName,
-            sprints,
-            activeSprint,
-          }) => ({
-            label: `${name} (${zenhubOrganizationName})`,
-            value: id,
-            name,
-            zenhubOrganizationId,
-            zenhubOrganizationName,
-            sprints,
-            activeSprint,
-          }),
-        )
-        .sort(sortOptions);
-
-      if (chosenOrganization) {
-        options = options.filter(
-          ({ zenhubOrganizationName }) =>
-            zenhubOrganizationName === chosenOrganization?.label,
-        );
-      }
-
-      return options;
-    },
-    [chosenOrganization],
-  );
-
+  // The workspace saved in the URL is found by name with one search, rather
+  // than by listing the organization's workspaces, so it's shown, and its
+  // sprints and epics are loaded, without waiting for the list.
   useEffect(() => {
     if (isEmpty(APIKey) || isEmpty(workspace)) {
+      return;
+    }
+
+    if (chosenWorkspaceRef.current?.name === workspace) {
       return;
     }
 
     const controller = new AbortController();
     const { signal } = controller;
 
-    loadOptions(workspace, signal)
-      .then((options) => {
-        setWorkspaceOptions(options);
-
-        if (options.length === 1) {
-          setChosenWorkspaceAndSprint(options[0]);
-
-          const organization = organizationOptions.find(
-            ({ label }) => label === options[0].zenhubOrganizationName,
-          );
-
-          if (organization) {
-            setChosenOrganization(organization);
-          }
+    findWorkspace(workspace, signal)
+      .then((found) => {
+        if (!found) {
+          return;
         }
+
+        setChosenWorkspace(workspaceToOption(found));
+        setChosenOrganization((chosen) =>
+          chosen?.value === found.zenhubOrganizationId
+            ? chosen
+            : {
+                label: found.zenhubOrganizationName,
+                value: found.zenhubOrganizationId,
+              },
+        );
       })
       .catch((err) => {
-        console.log("loadOptions error", err);
-        setWorkspaceOptions([]);
+        console.log("findWorkspace error", err);
       });
 
-    return () => controller.abort("loadOptions");
-  }, [
-    APIKey,
-    organizationOptions,
-    loadOptions,
-    workspace,
-    setChosenWorkspaceAndSprint,
-  ]);
+    return () => controller.abort("findWorkspace");
+  }, [APIKey, workspace]);
+
+  useEffect(() => {
+    if (isEmpty(APIKey) || !chosenOrganization) {
+      setWorkspaces([]);
+      setRecentWorkspaceIds([]);
+      return;
+    }
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    setIsLoadingWorkspaces(true);
+
+    Promise.all([
+      getOrganizationWorkspaces(
+        { id: chosenOrganization.value, name: chosenOrganization.label },
+        signal,
+      ),
+      // The list is still useful without knowing which were viewed recently.
+      getRecentlyViewedWorkspaceIds(chosenOrganization.value, signal).catch(
+        (err) => {
+          console.log("getRecentlyViewedWorkspaceIds error", err);
+          return [];
+        },
+      ),
+    ])
+      .then(([workspaces, recentIds]) => {
+        setWorkspaces(workspaces);
+        setRecentWorkspaceIds(recentIds);
+      })
+      .catch((err) => {
+        if (signal.aborted) return;
+        console.log("getOrganizationWorkspaces error", err);
+        setWorkspaces([]);
+        setRecentWorkspaceIds([]);
+      })
+      .finally(() => {
+        if (!signal.aborted) setIsLoadingWorkspaces(false);
+      });
+
+    return () => controller.abort("getOrganizationWorkspaces");
+  }, [APIKey, chosenOrganization]);
+
+  useEffect(() => {
+    if (isEmpty(APIKey) || !chosenWorkspace) {
+      setSprintOptions([]);
+      return;
+    }
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    getWorkspaceSprints(chosenWorkspace.value, signal)
+      .then(({ sprints, activeSprint }) => {
+        setSprintOptions(
+          sprints
+            .map(({ name, id: value }) => ({
+              name,
+              label:
+                name === activeSprint?.name
+                  ? `${name} (current)`
+                  : (name ?? ""),
+              value,
+            }))
+            .sort(sortOptions),
+        );
+      })
+      .catch((err) => {
+        if (signal.aborted) return;
+        console.log("getWorkspaceSprints error", err);
+        setSprintOptions([]);
+      });
+
+    return () => controller.abort("getWorkspaceSprints");
+  }, [APIKey, chosenWorkspace]);
 
   useEffect(() => {
     if (
@@ -271,12 +285,6 @@ export default function ZenhubScopePicker() {
     return () => controller.abort("getAllEpics");
   }, [APIKey, appSettings.showClosedEpics, chosenWorkspace, epic, workspace]);
 
-  const extraWorkspaceProps = chosenOrganization
-    ? {
-        placeholder: "Enter workspace name",
-      }
-    : {};
-
   return (
     <>
       <FormControl>
@@ -284,10 +292,12 @@ export default function ZenhubScopePicker() {
           <Select
             options={organizationOptions}
             value={chosenOrganization}
+            placeholder="Organization..."
+            chakraStyles={pickerSelectStyles}
             onChange={(organization) => {
+              if (organization?.value === chosenOrganization?.value) return;
               setChosenOrganization(organization);
-              setWorkspaceOptions([]);
-              setChosenWorkspaceAndSprint(null);
+              setChosenWorkspace(null);
               saveWorkspace("");
               setEpicOptions([]);
               setChosenEpic(null);
@@ -298,17 +308,22 @@ export default function ZenhubScopePicker() {
       </FormControl>
       <FormControl>
         <Box w="200px">
-          <AsyncSelect
-            // cacheOptions
-            loadOptions={(workspaceName) => loadOptions(workspaceName)}
-            defaultOptions={workspaceOptions}
+          <WorkspaceSelect
+            // Show only some of another organization's workspaces at first.
+            key={chosenOrganization?.value}
+            workspaces={workspaces}
+            recentIds={recentWorkspaceIds}
             value={chosenWorkspace}
+            isLoading={isLoadingWorkspaces}
+            noOptionsMessage={
+              chosenOrganization
+                ? "No workspaces found"
+                : "Choose an organization first"
+            }
             onChange={(workspace) => {
-              if (!workspace) return;
-              setChosenWorkspaceAndSprint(workspace);
-              saveWorkspace(workspace.name ?? "");
+              setChosenWorkspace(workspace);
+              saveWorkspace(workspace.name);
             }}
-            {...extraWorkspaceProps}
           />
         </Box>
       </FormControl>
@@ -317,6 +332,8 @@ export default function ZenhubScopePicker() {
           <Select
             options={sprintOptions}
             value={chosenSprint}
+            placeholder="Sprint..."
+            chakraStyles={pickerSelectStyles}
             onChange={(chosenSprint) => {
               if (!chosenSprint) return;
               saveSprint(chosenSprint.name ?? "");

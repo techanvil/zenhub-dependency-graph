@@ -6,9 +6,12 @@ import {
   deleteIssueDependencyMutationDocument,
   getAllEpicsBySearchQueryDocument,
   getAllOrganizationsQueryDocument,
+  getOrganizationWorkspacesQueryDocument,
+  getRecentlyViewedWorkspacesQueryDocument,
   getRepoAndPipelinesQueryDocument,
   getSimpleIssueByNumberQueryDocument,
   getWorkspaceQueryDocument,
+  getWorkspaceSprintsQueryDocument,
 } from "./queries";
 
 /** What Zenhub needs to write to an issue; a `GraphNodeData` ref. */
@@ -123,78 +126,168 @@ export async function getAllOrganizations(signal: AbortSignal) {
     },
   } = result.data;
 
-  return organizations.map((organization) => ({
-    id: organization.id,
-    name: organization.name,
-    workspaces: organization.workspaces.nodes.map(({ id, name }) => ({
-      id,
-      name,
-    })),
-  }));
+  return organizations.map(({ id, name }) => ({ id, name }));
 }
 
-export async function getWorkspaces(
-  workspaceName: string,
+/** A workspace, and the Zenhub organization it belongs to. */
+export interface Workspace {
+  id: string;
+  name: string;
+  zenhubOrganizationId: string;
+  zenhubOrganizationName: string;
+}
+
+async function getOrganizationWorkspacesPage(
+  zenhubOrganizationId: string,
+  after: string | null,
   signal: AbortSignal,
 ) {
+  const result = await executeQuery(
+    getOrganizationWorkspacesQueryDocument,
+    { zenhubOrganizationId, after },
+    signal,
+  );
+
+  const node = result.data?.node;
+
+  if (!node || !("workspaces" in node)) {
+    console.warn("No workspaces", { result });
+    return null;
+  }
+
+  return node.workspaces;
+}
+
+/** A workspace of an organization's, and whether it seems to be in use. */
+export interface OrganizationWorkspace extends Workspace {
+  /** Whether it has sprints, releases, projects or related workspaces. */
+  isActive: boolean;
+}
+
+/** All of an organization's workspaces, a page at a time. */
+export async function getOrganizationWorkspaces(
+  {
+    id: zenhubOrganizationId,
+    name: zenhubOrganizationName,
+  }: { id: string; name: string },
+  signal: AbortSignal,
+): Promise<OrganizationWorkspace[]> {
+  const workspaces: OrganizationWorkspace[] = [];
+  let after: string | null = null;
+
+  do {
+    const page = await getOrganizationWorkspacesPage(
+      zenhubOrganizationId,
+      after,
+      signal,
+    );
+
+    if (!page) {
+      break;
+    }
+
+    workspaces.push(
+      ...page.nodes.map(
+        ({ id, name, sprints, releases, projects, relatedWorkspaces }) => ({
+          id,
+          name: name ?? "",
+          zenhubOrganizationId,
+          zenhubOrganizationName,
+          isActive:
+            sprints.totalCount > 0 ||
+            releases.totalCount > 0 ||
+            projects.totalCount > 0 ||
+            relatedWorkspaces.totalCount > 0,
+        }),
+      ),
+    );
+
+    const { hasNextPage, endCursor } = page.pageInfo;
+    after = hasNextPage ? (endCursor ?? null) : null;
+  } while (after);
+
+  return workspaces;
+}
+
+/** The ids of the organization's workspaces the viewer viewed recently. */
+export async function getRecentlyViewedWorkspaceIds(
+  zenhubOrganizationId: string,
+  signal: AbortSignal,
+): Promise<string[]> {
+  const result = await executeQuery(
+    getRecentlyViewedWorkspacesQueryDocument,
+    { zenhubOrganizationId },
+    signal,
+  );
+
+  return (result.data?.recentlyViewedWorkspaces.nodes ?? []).map(
+    ({ id }) => id,
+  );
+}
+
+/**
+ * The workspace with this name, found by one search so that a workspace given
+ * in the URL is found without listing them all.
+ *
+ * The search matches loosely and reaches other organizations' workspaces, so
+ * take an exact match the viewer can open, if there is one.
+ */
+export async function findWorkspace(
+  workspaceName: string,
+  signal: AbortSignal,
+): Promise<Workspace | null> {
   const result = await executeQuery(
     getWorkspaceQueryDocument,
     { workspaceName },
     signal,
   );
 
-  if (!result.data?.viewer?.searchWorkspaces?.nodes) {
+  const workspaces = result.data?.viewer?.searchWorkspaces?.nodes ?? [];
+
+  const accessible = workspaces.filter(
+    ({ viewerPermission }) => viewerPermission !== "NONE",
+  );
+
+  const workspace =
+    accessible.find(({ name }) => name === workspaceName) ??
+    accessible[0] ??
+    workspaces[0];
+
+  if (!workspace) {
     console.warn("No workspaces", { result });
-    return [];
-  }
-
-  const {
-    viewer: {
-      searchWorkspaces: { nodes: workspaces },
-    },
-  } = result.data;
-
-  return workspaces.map(
-    ({
-      id,
-      name,
-      zenhubOrganization: {
-        id: zenhubOrganizationId,
-        name: zenhubOrganizationName,
-      },
-      sprints,
-      activeSprint,
-    }) => ({
-      id,
-      name,
-      zenhubOrganizationId,
-      zenhubOrganizationName,
-      sprints: sprints.nodes,
-      activeSprint,
-    }),
-  );
-}
-
-export type Workspace = Awaited<ReturnType<typeof getWorkspaces>>[number];
-
-/** The workspace's id, from its name, taking the first that matches. */
-async function getWorkspaceId(workspaceName: string, signal: AbortSignal) {
-  const workspaceResult = await executeQuery(
-    getWorkspaceQueryDocument,
-    {
-      workspaceName,
-    },
-    signal,
-  );
-
-  const workspaces = workspaceResult.data?.viewer?.searchWorkspaces?.nodes;
-
-  if (!workspaces?.length) {
-    console.warn("No workspaces", { workspaceResult });
     return null;
   }
 
-  return workspaces[0].id;
+  return {
+    id: workspace.id,
+    name: workspace.name ?? "",
+    zenhubOrganizationId: workspace.zenhubOrganization.id,
+    zenhubOrganizationName: workspace.zenhubOrganization.name ?? "",
+  };
+}
+
+/** The workspace's open sprints, and the active one. */
+export async function getWorkspaceSprints(
+  workspaceId: string,
+  signal: AbortSignal,
+) {
+  const result = await executeQuery(
+    getWorkspaceSprintsQueryDocument,
+    { workspaceId },
+    signal,
+  );
+
+  const workspace = result.data?.workspace;
+
+  if (!workspace) {
+    console.warn("No workspace", { result });
+    return { sprints: [], activeSprint: null };
+  }
+
+  return {
+    sprints: workspace.sprints.nodes,
+    activeSprint: workspace.activeSprint ?? null,
+  };
 }
 
 /** The workspace's id, default repository and pipelines, from its name. */
@@ -202,7 +295,7 @@ export async function getWorkspaceDetails(
   workspaceName: string,
   signal: AbortSignal,
 ) {
-  const workspaceId = await getWorkspaceId(workspaceName, signal);
+  const workspaceId = (await findWorkspace(workspaceName, signal))?.id;
 
   if (!workspaceId) {
     return null;
