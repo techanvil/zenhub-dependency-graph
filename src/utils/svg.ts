@@ -10,6 +10,18 @@ declare global {
   }
 }
 
+// Interactive UI that's left out of exports: dependency editing, info icons,
+// and selection and drop outlines.
+const NON_EXPORTED_SELECTOR = [
+  ".zdg-dependency-handles",
+  ".zdg-edit-overlay",
+  ".zdg-edit-underlay",
+  ".zdg-line-hits",
+  ".zdg-info-icon",
+  ".zdg-lassoo",
+  ".zdg-drop-target",
+].join(", ");
+
 function getGraphElement({
   includeBackground,
 }: {
@@ -23,7 +35,14 @@ function getGraphElement({
 
   // The graph's extent, in graph coordinates. Nodes may have been dragged
   // outside the original layout, so measure rather than use the layout size.
+  // Leave out the UI that isn't exported, by hiding it while measuring.
+  const nonExported = Array.from(
+    viewport.querySelectorAll<SVGElement>(NON_EXPORTED_SELECTOR),
+  );
+  const previousDisplay = nonExported.map((el) => el.style.display);
+  nonExported.forEach((el) => (el.style.display = "none"));
   const { x, y, width, height } = viewport.getBBox();
+  nonExported.forEach((el, i) => (el.style.display = previousDisplay[i]));
   // Export at the current zoom level, so the PNG is as sharp as the view.
   const scale = viewport.transform.baseVal.consolidate()?.matrix.a ?? 1;
 
@@ -41,11 +60,8 @@ function getGraphElement({
     .querySelector(".zdg-viewport")
     ?.removeAttribute("transform");
 
-  // Remove interactive dependency-editing UI elements from the export.
   clonedGraphElement
-    .querySelectorAll(
-      ".zdg-dependency-handles, .zdg-edit-overlay, .zdg-edit-underlay, .zdg-line-hits",
-    )
+    .querySelectorAll(NON_EXPORTED_SELECTOR)
     .forEach((el) => el.remove());
 
   // Resolve CSS custom properties so the exported SVG is self-contained.
