@@ -2,9 +2,30 @@
 
 The epic dependency graph: shows which issues block which, for a Zenhub epic or a GitHub parent issue. Formerly ZDG, the Zenhub Dependency Graph.
 
-https://techanvil.github.io/epigraph/
+**Try it at https://techanvil.github.io/epigraph/**
 
-For the Epigraph integration with Gemini, see https://github.com/techanvil/chrysalis/
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/graph-dark.png">
+  <img alt="A dependency graph of a parent issue's sub-issues, coloured by status, with the current sprint's issues outlined." src="docs/screenshots/graph-light.png">
+</picture>
+
+## Features
+
+- **See what blocks what.** Issues are laid out in dependency order, so the work that can start now is at the top, and arrows show what each issue unblocks.
+- **Status at a glance.** Issues are coloured by their Zenhub pipeline or GitHub project status. The legend lets you pick each status's colour, and hide statuses you don't need to see.
+- **Iterations and estimates.** Choose a sprint (or other iteration) to outline its issues. Cards can show assignees, estimates and iterations too.
+- **Issues outside the epic.** Issues elsewhere that block the epic's issues are shown and marked as external, optionally with those its issues block in turn.
+- **Issue previews.** Hover over an issue and click its info icon to read its description, without leaving the graph.
+- **Arrange it your way.** Drag issues around, or lasso several and move them together. Layouts are saved for each epic, and `Ctrl`+`Z` / `Ctrl`+`Shift`+`Z` undo and redo moves.
+- **Edit dependencies.** Hold `Ctrl` to drag a new dependency from one issue to another, move an arrow's end to another issue, or delete an arrow. Changes are queued up, then applied to Zenhub or GitHub together.
+- **Find, zoom and export.** Find an issue with `Ctrl`+`F`, zoom and fit to view, and download the graph as SVG or copy it as a PNG.
+- **Shareable links.** The URL carries the epic, sprint, status colours and settings, so a link shows others the same graph.
+- **Light and dark themes.**
+
+<p>
+  <img alt="An issue's preview, showing its assignees, estimate, status and description." src="docs/screenshots/issue-preview.png" width="49%">
+  <img alt="The legend, with a colour and an on/off switch for each status." src="docs/screenshots/legend.png" width="49%">
+</p>
 
 ## Sources
 
@@ -19,11 +40,11 @@ The token is kept in your browser's local storage, so it's best to make one just
 
 A **classic token** is simplest, and works across all your projects and organisations:
 
-| Scope | Why |
-| --- | --- |
-| `read:project` | Reads projects: their fields, statuses, iterations and items. (`project` works too, but also allows writing to projects, which the app doesn't do.) |
-| `repo` | Reads issues in private repositories, and applies dependency changes. If all the issues are in public repositories, `public_repo` is enough. |
-| `read:org` (optional) | Lists the projects of organisations whose membership you've kept private. Without it, enter those projects as `owner/number`. |
+| Scope                 | Why                                                                                                                                                 |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read:project`        | Reads projects: their fields, statuses, iterations and items. (`project` works too, but also allows writing to projects, which the app doesn't do.) |
+| `repo`                | Reads issues in private repositories, and applies dependency changes. If all the issues are in public repositories, `public_repo` is enough.        |
+| `read:org` (optional) | Lists the projects of organisations whose membership you've kept private. Without it, enter those projects as `owner/number`.                       |
 
 For organisations that use SAML single sign-on, the token must also be authorised for the organisation.
 
@@ -35,69 +56,34 @@ A **fine-grained token** can be narrower, but only covers one account or organis
 
 Fine-grained tokens may not reach projects owned by a user rather than an organisation, and may not list your organisations' projects; enter those as `owner/number`, or use a classic token.
 
----
+## Settings
 
-# Getting Started
+Open **Menu → Settings** to set your API key or token, and to choose what the graph shows: issues outside the epic, issues with no dependencies, card details, the grid, related-issue highlighting, animations and more.
 
-This project is built with [Vite](https://vitejs.dev/) and React, providing fast development and optimized production builds.
-
-## Prerequisites
-
-- Node.js (version 22 or higher)
-- npm
-
-## Available Scripts
-
-In the project directory, you can run:
-
-### `npm run dev`
-
-Runs the app in development mode with hot module replacement.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
-
-The page will reload automatically when you make edits.\
-You will also see any lint errors in the console.
-
-This command also runs GraphQL code generation in watch mode to automatically update generated types when the schema changes.
-
-### `npm run build`
-
-Builds the app for production to the `build` folder.\
-The build is optimized for the best performance with minification and tree-shaking.
-
-The build is minified and the filenames include content hashes for optimal caching.\
-Your app is ready to be deployed!
-
-### `npm run preview`
-
-Serves the production build locally for testing.\
-This allows you to test the production build before deploying.
-
-### `npm run generate`
-
-Generates TypeScript types from each provider's GraphQL schema (`zenhub-schema.graphql` and `github-schema.graphql`).\
-This command is automatically run before development and build.
-
-To update GitHub's schema, run `script/fetch-github-schema.sh`.
-
-### `npm run lint:js-fix`
-
-Formats JavaScript and TypeScript files using Prettier.\
-This helps maintain consistent code style across the project.
+<img alt="The settings' Display tab." src="docs/screenshots/settings.png" width="420">
 
 ## Development
 
-The project uses:
+Epigraph is a React app, built with [Vite](https://vitejs.dev/), using [Chakra UI](https://chakra-ui.com/), [D3](https://d3js.org/) and [d3-dag](https://github.com/erikbrinkman/d3-dag) for the graph, [Jotai](https://jotai.org/) for state, and [urql](https://commerce.nearform.com/open-source/urql/) with [GraphQL Code Generator](https://the-guild.dev/graphql/codegen) for typed API queries.
 
-- **Vite** for fast development and building
-- **React 18** with TypeScript
-- **GraphQL** with code generation for type safety
-- **Chakra UI** for component styling
-- **D3.js** for data visualization
-- **Jotai** for state management
+It needs Node.js 22 or later (see `.nvmrc`).
 
-## Learn More
+| Command               | What it does                                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`         | Runs the app at http://localhost:3000, regenerating GraphQL types as queries change.                                                                 |
+| `npm test`            | Runs the tests, with [Vitest](https://vitest.dev/).                                                                                                  |
+| `npm run build`       | Builds the app to `build/`.                                                                                                                          |
+| `npm run preview`     | Serves the build locally.                                                                                                                            |
+| `npm run generate`    | Generates TypeScript types from each provider's GraphQL schema (`zenhub-schema.graphql` and `github-schema.graphql`). Runs before `dev` and `build`. |
+| `npm run lint:js-fix` | Formats the code with Prettier.                                                                                                                      |
+| `npm run screenshots` | Retakes the screenshots in `docs/screenshots/`.                                                                                                      |
 
-- [Vite Documentation](https://vitejs.dev/)
-- [React Documentation](https://reactjs.org/)
-- [GraphQL Code Generator](https://the-guild.dev/graphql/codegen)
+To update GitHub's schema, run `script/fetch-github-schema.sh`. To publish the app to https://techanvil.github.io/epigraph/, run `script/publish.sh`.
+
+### Screenshots
+
+The README's screenshots show made-up data: `script/screenshots.mjs` runs the dev server in a headless browser, and answers the app's GitHub requests with the fictional project in `script/screenshot-fixtures.mjs`, so no token is needed. It uses Playwright's Chromium if installed (`npx playwright install chromium`), or else your Chrome.
+
+## Related
+
+For the Epigraph integration with Gemini, see [Chrysalis](https://github.com/techanvil/chrysalis/).

@@ -273,7 +273,7 @@ export default function Header({
                   {!appSettings.showNonEpicIssues &&
                     !!externalIssues?.length && (
                       <Text color="tomato" fontSize="small">
-                        <b>{externalIssues.length}</b> non-{terms.root}{" "}
+                        <b>{externalIssues.length}</b> external{" "}
                         {pluralise(externalIssues.length, "issue", "issues")}{" "}
                         hidden (<b>{getOpenIssueCount(externalIssues)}</b> open)
                       </Text>
@@ -408,8 +408,8 @@ export default function Header({
           <AlertDialogContent>
             <AlertDialogHeader>Reset layout</AlertDialogHeader>
             <AlertDialogBody>
-              This will reset the {terms.root} layout to its default positions.
-              Any manual positioning will be lost.
+              This will reset the {terms.root}'s layout to its default
+              positions. Any manual positioning will be lost.
             </AlertDialogBody>
             <AlertDialogFooter>
               <Button ref={resetLayoutCancelRef} onClick={onResetLayoutClose}>
