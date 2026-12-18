@@ -10,85 +10,58 @@ declare global {
   }
 }
 
+// Interactive UI that's left out of exports: dependency editing, info icons,
+// and selection and drop outlines.
+const NON_EXPORTED_SELECTOR = [
+  ".zdg-dependency-handles",
+  ".zdg-edit-overlay",
+  ".zdg-edit-underlay",
+  ".zdg-line-hits",
+  ".zdg-info-icon",
+  ".zdg-lassoo",
+  ".zdg-drop-target",
+].join(", ");
+
 function getGraphElement({
   includeBackground,
 }: {
   includeBackground: boolean;
 }) {
-  // const graphElement = document.getElementById("zdg-graph");
   const graphElement = document.querySelector("svg#zdg-graph");
-  if (!graphElement) return { svgElement: null };
+  const viewport = graphElement?.querySelector(
+    ".zdg-viewport",
+  ) as SVGGElement | null;
+  if (!graphElement || !viewport) return { svgElement: null };
 
-  const clonedGraphElement = graphElement.cloneNode(true) as SVGElement;
+  // The graph's extent, in graph coordinates. Nodes may have been dragged
+  // outside the original layout, so measure rather than use the layout size.
+  // Leave out the UI that isn't exported, by hiding it while measuring.
+  const nonExported = Array.from(
+    viewport.querySelectorAll<SVGElement>(NON_EXPORTED_SELECTOR),
+  );
+  const previousDisplay = nonExported.map((el) => el.style.display);
+  nonExported.forEach((el) => (el.style.display = "none"));
+  const { x, y, width, height } = viewport.getBBox();
+  nonExported.forEach((el, i) => (el.style.display = previousDisplay[i]));
+  // Export at the current zoom level, so the PNG is as sharp as the view.
+  const scale = viewport.transform.baseVal.consolidate()?.matrix.a ?? 1;
+
+  const clonedGraphElement = graphElement.cloneNode(true) as SVGSVGElement;
 
   clonedGraphElement.removeAttribute("id");
   clonedGraphElement.removeAttribute("style");
+  clonedGraphElement.removeAttribute("class");
+  clonedGraphElement.setAttribute("viewBox", `${x} ${y} ${width} ${height}`);
+  clonedGraphElement.setAttribute("width", `${width * scale}`);
+  clonedGraphElement.setAttribute("height", `${height * scale}`);
 
-  const viewport = clonedGraphElement.querySelector(
-    ".svg-pan-zoom_viewport",
-  ) as SVGGElement;
-
-  /*
-    This is what the viewport element looks like:
-      <g xmlns="http://www.w3.org/2000/svg"
-        ...
-        transform="matrix(1.2172270499876534,0,0,1.2172270499876534,370.04615186650653,112.14103406755098)"
-        style="transform: matrix(1.21723, 0, 0, 1.21723, 370.046, 112.141);">
-  */
-
-  let scaleX = 1,
-    scaleY = 1;
-
-  function resetTransformPosition(transform: string) {
-    // Remove 'matrix(' and ')' and split the remaining string
-    const matrixValues = transform
-      .replace("matrix(", "")
-      .replace(")", "")
-      .split(",")
-      .map(Number);
-
-    scaleX = matrixValues[0];
-    scaleY = matrixValues[3];
-
-    // Keep scale and skew values (first 4), but reset translation (last 2) to 0:
-    return `matrix(${matrixValues[0]},${matrixValues[1]},${matrixValues[2]},${matrixValues[3]},0,0)`;
-  }
-
-  // Reset the viewport x, y position to 0, 0 while retaining the scale and skew.
-  if (viewport) {
-    const transform = viewport.getAttribute("transform");
-    if (transform) {
-      const newTransform = resetTransformPosition(transform);
-      viewport.setAttribute("transform", newTransform);
-    }
-
-    const style = viewport.getAttribute("style");
-    if (style) {
-      const transform = style.match(/transform: ([^;]+)/)?.[1];
-      if (transform) {
-        const newTransform = resetTransformPosition(transform);
-        viewport.setAttribute("style", style.replace(transform, newTransform));
-      }
-    }
-  }
-
-  // TODO: Make this an option:
-  // Remove the viewport, appending its children to the cloned graph element
-  // const viewport = clonedGraphElement.querySelector(".svg-pan-zoom_viewport");
-  // if (viewport) {
-  //   viewport.parentNode?.removeChild(viewport);
-  //   Array.from(viewport.children).forEach((child) => {
-  //     clonedGraphElement.appendChild(child);
-  //   });
-  // }
-
-  clonedGraphElement.querySelector("#svg-pan-zoom-controls")?.remove();
-
-  // Remove interactive dependency-editing UI elements from the export.
+  // The viewBox now does the panning and zooming.
   clonedGraphElement
-    .querySelectorAll(
-      ".zdg-dependency-handles, .zdg-edit-overlay, .zdg-edit-underlay, .zdg-line-hits",
-    )
+    .querySelector(".zdg-viewport")
+    ?.removeAttribute("transform");
+
+  clonedGraphElement
+    .querySelectorAll(NON_EXPORTED_SELECTOR)
     .forEach((el) => el.remove());
 
   // Resolve CSS custom properties so the exported SVG is self-contained.
@@ -109,29 +82,25 @@ function getGraphElement({
     }
   });
 
-  const originalViewport = graphElement.querySelector(
-    ".svg-pan-zoom_viewport",
-  ) as SVGGElement;
-  const { width, height } = originalViewport.getBBox();
-
   if (includeBackground) {
     const backgroundRect = clonedGraphElement.querySelector(
       ".zdg-background",
     ) as SVGRectElement;
-    // The graph dimensions may have been changed by drag/drop or pan/zoom, so update the background rect dimensions.
+    // Nodes may have been dragged outside the background, so cover everything.
+    backgroundRect.setAttribute("x", x.toString());
+    backgroundRect.setAttribute("y", y.toString());
     backgroundRect.setAttribute("width", width.toString());
     backgroundRect.setAttribute("height", height.toString());
     const bgColor =
-      getComputedStyle(document.documentElement)
-        .getPropertyValue("--zdg-node-bg")
-        .trim() || "white";
+      computedStyle.getPropertyValue("--zdg-node-bg").trim() || "white";
+    backgroundRect.style.removeProperty("fill");
     backgroundRect.setAttribute("fill", bgColor);
   }
 
   return {
     svgElement: clonedGraphElement,
-    width: width * scaleX,
-    height: height * scaleY,
+    width: width * scale,
+    height: height * scale,
   };
 }
 

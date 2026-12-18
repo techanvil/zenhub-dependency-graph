@@ -59,7 +59,6 @@ import {
   currentGraphDataAtom,
   epicAtom,
   focusedIssueIdAtom,
-  graphRenderNonceAtom,
   hiddenIssuesAtom,
   nonEpicIssuesAtom,
   PANES,
@@ -73,8 +72,6 @@ import {
   applyPendingDependencyOps,
   computePendingDependencyOps,
 } from "../../data/dependency-changes";
-import { removeAncestors } from "../../d3";
-import { cloneGraphData } from "../../utils/clone-graph-data";
 
 function pluralise(count, singular, plural) {
   return count === 1 ? singular : plural;
@@ -127,7 +124,6 @@ export default function Header({
   const baselineGraphData = useAtomValue(baselineGraphDataAtom);
   const currentGraphData = useAtomValue(currentGraphDataAtom);
   const setBaselineGraphData = useSetAtom(baselineGraphDataAtom);
-  const bumpGraphRenderNonce = useSetAtom(graphRenderNonceAtom);
 
   const [coordinateOverrides, saveCoordinateOverrides] = useAtom(
     coordinateOverridesAtom,
@@ -200,16 +196,10 @@ export default function Header({
     setFocusedIssueId,
   ]);
 
-  let baseline;
-  if (appSettings.showAncestorDependencies) {
-    baseline = baselineGraphData;
-  } else if (baselineGraphData) {
-    baseline = cloneGraphData(baselineGraphData);
-    removeAncestors(baseline);
-  }
-
+  // Both hold every dependency, whether or not ancestor dependencies are
+  // shown, so the pending changes are only the edits actually made.
   const { ops: pendingOps } = computePendingDependencyOps(
-    baseline,
+    baselineGraphData,
     currentGraphData,
   );
 
@@ -437,10 +427,6 @@ export default function Header({
       // Clear pending by treating the now-applied graph as baseline.
       // (We use the updated baseline derived from applied operations, so retries don't re-send.)
       setBaselineGraphData(nextBaseline);
-      // After all ops have been successfully applied, redraw using in-memory graph state.
-      if (appliedCount === totalCount) {
-        bumpGraphRenderNonce((n) => (typeof n === "number" ? n + 1 : 1));
-      }
 
       toast({
         title: "Applied changes",

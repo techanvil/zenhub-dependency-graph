@@ -1,44 +1,18 @@
-import { convertSvgToDocumentCoordinates } from "../d3/coordinate-utils";
-
 /**
- * Calculates the optimal position for a popup given SVG coordinates
+ * Calculates where to put a popup for the node at `anchor` (client
+ * coordinates of the node's centre): to its right if there's room, otherwise
+ * to its left, and always on screen.
  */
 export function calculatePopupPosition(
-  x,
-  y,
+  anchor: { x: number; y: number },
   {
-    svgElement = document.querySelector("#zdg-graph"),
-    panZoomInstance = null,
-    dagWidth = 0,
-    dagHeight = 0,
     popupWidth = 0,
     popupHeight = 0,
     offset = 20,
-  } = {},
-) {
-  let left, top;
-
-  // Convert SVG coordinates to document coordinates if we have the necessary parameters
-  if (panZoomInstance && dagWidth && dagHeight && svgElement) {
-    const documentCoords = convertSvgToDocumentCoordinates(
-      x,
-      y,
-      panZoomInstance,
-      dagWidth,
-      dagHeight,
-    );
-    left = documentCoords.x + offset;
-    top = documentCoords.y;
-  } else if (svgElement) {
-    // Fallback: calculate position relative to SVG element's document position
-    const rect = svgElement.getBoundingClientRect();
-    left = rect.left + x + offset;
-    top = rect.top + y;
-  } else {
-    // Last resort: use the coordinates as-is
-    left = x + offset;
-    top = y;
-  }
+  }: { popupWidth?: number; popupHeight?: number; offset?: number } = {},
+): { x: number; y: number } {
+  let left = anchor.x + offset;
+  let top = anchor.y;
 
   // Adjust if popup would go off-screen horizontally
   if (left + popupWidth > window.innerWidth) {

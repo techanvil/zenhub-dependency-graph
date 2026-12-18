@@ -1,0 +1,733 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAtomValue, useSetAtom } from "jotai";
+import { Box, Text } from "@chakra-ui/react";
+
+import {
+  additionalColorsAtom,
+  appSettingsAtom,
+  closedIssuePreviewPopup,
+  coordinateOverridesAtom,
+  currentGraphDataAtom,
+  epicAtom,
+  focusedIssueIdAtom,
+  issuePreviewPopupAtom,
+  pipelineColorsAtom,
+  selectedIssueCountAtom,
+  store,
+} from "../store/atoms";
+import { displayedGraphDataAtom } from "../store/displayed-graph";
+import {
+  getArrowEndColor,
+  getEdgeGeometry,
+  getNodeColor,
+  getNodeTextColor,
+  toFixedDecimalPlaces,
+  type EdgeGeometry,
+} from "./geometry";
+import {
+  applyDragOffset,
+  computeLayout,
+  snapPoint,
+  type GraphLayout,
+  type LayoutLink,
+} from "./layout";
+import { EdgeArrow, EdgeGradient, EdgeLine, getEdgeKey } from "./GraphEdge";
+import { GraphNode } from "./GraphNode";
+import { ZoomControls } from "./ZoomControls";
+import { useZoom } from "./hooks/useZoom";
+import { useCtrlKey } from "./hooks/useModifierKeys";
+import { getSelectionRect, useLasso, type Rect } from "./hooks/useLasso";
+import { useNodeDrag, type NodeDrag } from "./hooks/useNodeDrag";
+import { useDependencyEdit } from "./hooks/useDependencyEdit";
+import { EditOverlay, EditUnderlay } from "./DependencyEditLayers";
+import type { CoordinateOverrides, GraphNodeData } from "./types";
+
+// Grace period before hiding a node's info icon once the pointer leaves it, so
+// that briefly straying off the node on the way to the icon doesn't hide it.
+const INFO_ICON_HIDE_DELAY = 300;
+const FADED_OPACITY = 0.3;
+
+const emptyGraphData: GraphNodeData[] = [];
+const emptyPositions: CoordinateOverrides = {};
+
+/** The ids of the issue and the issues it blocks or is blocked by. */
+function getRelatedIds(layout: GraphLayout, id: string) {
+  const related = new Set([id]);
+
+  layout.links.forEach(({ sourceId, targetId }) => {
+    if (sourceId === id) related.add(targetId);
+    if (targetId === id) related.add(sourceId);
+  });
+
+  return related;
+}
+
+// Edge geometry only changes when an edge's points do, so it's cached per
+// link. Dragging recreates only the links touching the dragged nodes.
+const edgeGeometryCache = new WeakMap<LayoutLink, EdgeGeometry>();
+
+function getCachedEdgeGeometry(link: LayoutLink, layout: GraphLayout) {
+  let geometry = edgeGeometryCache.get(link);
+
+  if (!geometry) {
+    geometry = getEdgeGeometry(link.points, layout.dims);
+    edgeGeometryCache.set(link, geometry);
+  }
+
+  return geometry;
+}
+
+const outlineProps = {
+  rx: 5,
+  ry: 5,
+  x: 0,
+  y: 0,
+  stroke: "#2378ae",
+  strokeDasharray: "6,3",
+  strokeLinecap: "butt" as const,
+  strokeWidth: 1,
+  fill: "rgba(0,0,0,0)",
+};
+
+/** A dashed outline, positioned by transform so the CSS transition applies. */
+function Outline({ className, rect }: { className: string; rect: Rect }) {
+  return (
+    <rect
+      className={className}
+      {...outlineProps}
+      width={rect.width}
+      height={rect.height}
+      transform={`translate(${rect.x}, ${rect.y})`}
+    />
+  );
+}
+
+/**
+ * While a single node is dragged with snap to grid on, where it will land.
+ */
+function getDropTargetRect(
+  layout: GraphLayout,
+  drag: NodeDrag | null,
+  snapToGrid: boolean,
+): Rect | null {
+  if (!drag || !snapToGrid || drag.isSelectionDrag) {
+    return null;
+  }
+
+  const node = layout.nodesById.get(drag.anchorId);
+  if (!node) return null;
+
+  const target = snapPoint(
+    {
+      x: toFixedDecimalPlaces(node.x + drag.dx, 1),
+      y: toFixedDecimalPlaces(node.y + drag.dy, 1),
+    },
+    layout.dims,
+    true,
+  );
+
+  // Leave room for a sprint outline on an issue already there.
+  const targetHasOutline = layout.nodes.some(
+    ({ id, x, y, data }) =>
+      id !== node.id && x === target.x && y === target.y && data.isChosenSprint,
+  );
+  const padding = targetHasOutline ? 10 : 5;
+  const width = layout.dims.rectWidth + padding;
+  const height = layout.dims.rectHeight + padding;
+
+  return {
+    x: target.x - width / 2,
+    y: target.y - height / 2,
+    width,
+    height,
+  };
+}
+
+/**
+ * The box around the selection. While the selection is dragged with snap to
+ * grid on, it moves in grid steps to show where the nodes will land.
+ */
+function getSelectionOutline(
+  layout: GraphLayout,
+  selectedIds: ReadonlySet<string>,
+  drag: NodeDrag | null,
+  snapToGrid: boolean,
+): Rect | null {
+  if (!selectedIds.size) {
+    return null;
+  }
+
+  let offset = { x: 0, y: 0 };
+
+  if (drag?.isSelectionDrag) {
+    offset = { x: drag.dx, y: drag.dy };
+
+    const anchor = layout.nodesById.get(drag.anchorId);
+    if (snapToGrid && anchor) {
+      const snapped = snapPoint(
+        {
+          x: toFixedDecimalPlaces(anchor.x + drag.dx, 1),
+          y: toFixedDecimalPlaces(anchor.y + drag.dy, 1),
+        },
+        layout.dims,
+        true,
+      );
+      offset = { x: snapped.x - anchor.x, y: snapped.y - anchor.y };
+    }
+  }
+
+  return getSelectionRect(layout, selectedIds, offset);
+}
+
+type GraphProps = {
+  /** The epic the graph data belongs to. */
+  epic: number | "" | null;
+};
+
+export default function Graph({ epic }: GraphProps) {
+  // Every dependency, which edits are made to...
+  const graphData = useAtomValue(currentGraphDataAtom) ?? emptyGraphData;
+  // ...and those shown, which are laid out.
+  const displayedGraphData =
+    useAtomValue(displayedGraphDataAtom) ?? emptyGraphData;
+  const appSettings = useAtomValue(appSettingsAtom);
+  const pipelineColors = useAtomValue(pipelineColorsAtom);
+  const additionalColors = useAtomValue(additionalColorsAtom);
+  const selectedEpic = useAtomValue(epicAtom);
+  const selectedEpicOverrides = useAtomValue(coordinateOverridesAtom);
+  // Saved positions are per epic. While another epic loads, keep using those
+  // of the epic on screen, so its graph doesn't revert to the default layout.
+  const graphEpicOverridesRef = useRef(selectedEpicOverrides);
+  if (epic === selectedEpic) {
+    graphEpicOverridesRef.current = selectedEpicOverrides;
+  }
+  const coordinateOverrides = graphEpicOverridesRef.current;
+  const saveCoordinateOverrides = useSetAtom(coordinateOverridesAtom);
+  const setCurrentGraphData = useSetAtom(currentGraphDataAtom);
+  const setSelectedIssueCount = useSetAtom(selectedIssueCountAtom);
+  const focusedIssueId = useAtomValue(focusedIssueIdAtom);
+  const popupState = useAtomValue(issuePreviewPopupAtom);
+
+  const {
+    highlightRelatedIssues,
+    showGrid,
+    showIssueDetails,
+    showIssueEstimates,
+    showIssueSprints,
+    showIssuePreviews,
+    snapToGrid,
+  } = appSettings;
+
+  // Positions taken when a dependency is edited, so that the edit doesn't
+  // re-run the layout and move everything. Saved positions take precedence.
+  // They only apply to the edited graph: once the graph is reloaded or
+  // re-filtered, it's laid out afresh.
+  const [pinned, setPinned] = useState<{
+    graphData: GraphNodeData[];
+    positions: CoordinateOverrides;
+  } | null>(null);
+  const pinnedPositions =
+    pinned?.graphData === graphData ? pinned.positions : emptyPositions;
+
+  const { layout, layoutError } = useMemo(() => {
+    const settings = { snapToGrid, showIssueDetails, showIssueSprints };
+
+    try {
+      return {
+        layout: computeLayout(displayedGraphData, settings, {
+          ...pinnedPositions,
+          ...coordinateOverrides,
+        }),
+        layoutError: null,
+      };
+    } catch (error) {
+      // E.g. d3-dag rejecting a graph with a cycle or a missing issue.
+      console.log("computeLayout error", error);
+      return {
+        layout: computeLayout([], settings),
+        layoutError: error as Error,
+      };
+    }
+  }, [
+    displayedGraphData,
+    snapToGrid,
+    showIssueDetails,
+    showIssueSprints,
+    pinnedPositions,
+    coordinateOverrides,
+  ]);
+
+  const { dims, colorMap } = layout;
+
+  const zoom = useZoom<SVGSVGElement>({
+    contentWidth: layout.width,
+    contentHeight: layout.height,
+    resetKey: epic,
+  });
+
+  const ctrlDown = useCtrlKey();
+
+  // Kept in refs for event handlers, so the handlers can stay stable and the
+  // memoised nodes don't re-render.
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const transformRef = useRef(zoom.transform);
+  transformRef.current = zoom.transform;
+  const coordinateOverridesRef = useRef(coordinateOverrides);
+  coordinateOverridesRef.current = coordinateOverrides;
+  const viewportRef = useRef<SVGGElement>(null);
+
+  // --- Selection and dragging ---
+
+  const closePopup = useCallback(() => {
+    store.set(issuePreviewPopupAtom, closedIssuePreviewPopup);
+  }, []);
+
+  const lasso = useLasso({ viewportRef, layoutRef, onStart: closePopup });
+  const { selectedIds } = lasso;
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+
+  const onDragEnd = useCallback(
+    (positions: CoordinateOverrides) => {
+      saveCoordinateOverrides({
+        ...coordinateOverridesRef.current,
+        ...positions,
+      });
+    },
+    [saveCoordinateOverrides],
+  );
+
+  const { drag, isDraggingRef, onNodePointerDown } = useNodeDrag({
+    viewportRef,
+    layoutRef,
+    selectedIdsRef,
+    snapToGrid: !!snapToGrid,
+    onStart: closePopup,
+    onEnd: onDragEnd,
+  });
+
+  const displayLayout = useMemo(
+    () => applyDragOffset(layout, drag),
+    [layout, drag],
+  );
+
+  // Drop selected issues which are no longer on the graph.
+  const { clearSelection } = lasso;
+  useEffect(() => {
+    if ([...selectedIds].some((id) => !layout.nodesById.has(id))) {
+      clearSelection();
+    }
+  }, [layout, selectedIds, clearSelection]);
+
+  useEffect(() => {
+    setSelectedIssueCount(selectedIds.size);
+  }, [selectedIds, setSelectedIssueCount]);
+
+  useEffect(() => () => setSelectedIssueCount(0), [setSelectedIssueCount]);
+
+  // --- Dependency editing ---
+
+  const graphDataRef = useRef(graphData);
+  graphDataRef.current = graphData;
+
+  const onDependencyEdit = useCallback(
+    (updated: GraphNodeData[]) => {
+      const positions: CoordinateOverrides = {};
+      layoutRef.current.nodes.forEach(({ id, x, y }) => {
+        positions[id] = { x, y };
+      });
+
+      setPinned({ graphData: updated, positions });
+      setCurrentGraphData(updated);
+    },
+    [setCurrentGraphData],
+  );
+
+  const edit = useDependencyEdit({
+    svgRef: zoom.svgRef,
+    viewportRef,
+    layoutRef,
+    graphDataRef,
+    isBusy: () => lasso.isLassoingRef.current || isDraggingRef.current,
+    hideAncestorDependencies: !appSettings.showAncestorDependencies,
+    onEdit: onDependencyEdit,
+  });
+
+  // Letting go of Ctrl leaves edit mode.
+  const { hideEdgeUi } = edit;
+  useEffect(() => {
+    if (!ctrlDown && !edit.drag) {
+      hideEdgeUi();
+    }
+  }, [ctrlDown, edit.drag, hideEdgeUi]);
+
+  // Hover is ignored while lassoing or dragging.
+  const { isLassoingRef } = lasso;
+  const { isEditDraggingRef } = edit;
+  const isInteracting = useCallback(
+    () =>
+      isLassoingRef.current ||
+      isDraggingRef.current ||
+      isEditDraggingRef.current,
+    [isLassoingRef, isDraggingRef, isEditDraggingRef],
+  );
+
+  // --- Hover and info icons ---
+
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [infoIconId, setInfoIconId] = useState<string | null>(null);
+  const infoIconHideTimeout = useRef<ReturnType<typeof setTimeout>>();
+
+  const clearInfoIconHide = useCallback(() => {
+    clearTimeout(infoIconHideTimeout.current);
+    infoIconHideTimeout.current = undefined;
+  }, []);
+
+  useEffect(() => clearInfoIconHide, [clearInfoIconHide]);
+
+  const onNodePointerEnter = useCallback(
+    (id: string) => {
+      if (isInteracting()) return;
+
+      clearInfoIconHide();
+      setHoveredId(id);
+      setInfoIconId(id);
+    },
+    [isInteracting, clearInfoIconHide],
+  );
+
+  const onNodePointerLeave = useCallback(
+    (id: string) => {
+      if (isInteracting()) return;
+
+      setHoveredId((current) => (current === id ? null : current));
+
+      clearInfoIconHide();
+      infoIconHideTimeout.current = setTimeout(() => {
+        infoIconHideTimeout.current = undefined;
+
+        // Keep the icon if its issue's popup was opened during the grace period.
+        const popup = store.get(issuePreviewPopupAtom);
+        const isPopupOpenForThisIssue =
+          (popup.isOpen || popup.isMeasuring) && popup.issueData?.id === id;
+
+        if (!isPopupOpenForThisIssue) {
+          setInfoIconId((current) => (current === id ? null : current));
+        }
+      }, INFO_ICON_HIDE_DELAY);
+    },
+    [isInteracting, clearInfoIconHide],
+  );
+
+  // Closing the popup hides the info icons.
+  const isPopupShown = popupState.isOpen || popupState.isMeasuring;
+  useEffect(() => {
+    if (!isPopupShown) {
+      setInfoIconId(null);
+    }
+  }, [isPopupShown]);
+
+  const { svgRef } = zoom;
+  const onInfoIconClick = useCallback(
+    (id: string) => {
+      const popup = store.get(issuePreviewPopupAtom);
+
+      if (popup.isOpen && popup.issueData?.id === id) {
+        store.set(issuePreviewPopupAtom, closedIssuePreviewPopup);
+        return;
+      }
+
+      const node = layoutRef.current.nodesById.get(id);
+      const svg = svgRef.current;
+      if (!node || !svg) return;
+
+      const { data } = node;
+      const svgRect = svg.getBoundingClientRect();
+      const [x, y] = transformRef.current.apply([node.x, node.y]);
+
+      setInfoIconId(id);
+      store.set(issuePreviewPopupAtom, {
+        isOpen: false,
+        isMeasuring: true,
+        issueData: {
+          id: data.id,
+          title: data.title,
+          body: data.body || "",
+          htmlUrl: data.htmlUrl,
+          assignees: data.assignees || [],
+          estimate: data.estimate == null ? undefined : String(data.estimate),
+          pipelineName: data.pipelineName,
+        },
+        position: { x: -9999, y: -9999 },
+        anchor: { x: svgRect.left + x, y: svgRect.top + y },
+      });
+    },
+    [svgRef],
+  );
+
+  // --- Search ---
+
+  const { centreOn } = zoom;
+  useEffect(() => {
+    if (!focusedIssueId) return;
+
+    const node = layoutRef.current.nodesById.get(String(focusedIssueId));
+    if (node) {
+      centreOn(node.x, node.y);
+    }
+  }, [focusedIssueId, centreOn]);
+
+  // --- Rendering ---
+
+  const relatedIds = useMemo(
+    () =>
+      highlightRelatedIssues && hoveredId
+        ? getRelatedIds(layout, hoveredId)
+        : null,
+    [highlightRelatedIssues, hoveredId, layout],
+  );
+
+  const edges = useMemo(
+    () =>
+      displayLayout.links.map((link) => {
+        const source = displayLayout.nodesById.get(link.sourceId)!;
+        const target = displayLayout.nodesById.get(link.targetId)!;
+
+        return {
+          ...link,
+          key: getEdgeKey(link.sourceId, link.targetId),
+          geometry: getCachedEdgeGeometry(link, displayLayout),
+          startColor: getNodeColor(source.data, pipelineColors, colorMap),
+          endColor: getArrowEndColor(
+            source.data,
+            target.data,
+            pipelineColors,
+            colorMap,
+          ),
+        };
+      }),
+    [displayLayout, pipelineColors, colorMap],
+  );
+
+  // Dragged nodes are drawn last, so they pass over the others.
+  const orderedNodes = useMemo(
+    () =>
+      drag
+        ? [
+            ...displayLayout.nodes.filter(({ id }) => !drag.ids.has(id)),
+            ...displayLayout.nodes.filter(({ id }) => drag.ids.has(id)),
+          ]
+        : displayLayout.nodes,
+    [displayLayout, drag],
+  );
+
+  const dropTargetRect = getDropTargetRect(layout, drag, !!snapToGrid);
+  const selectionRect =
+    lasso.lassoRect ||
+    getSelectionOutline(layout, selectedIds, drag, !!snapToGrid);
+
+  const edgeOpacity = (sourceId: string, targetId: string) =>
+    relatedIds && hoveredId !== sourceId && hoveredId !== targetId
+      ? FADED_OPACITY
+      : 1;
+
+  // The edge being retargeted is replaced by its preview.
+  const isHiddenForRetarget = (sourceId: string, targetId: string) =>
+    edit.drag?.kind === "retarget" &&
+    edit.drag.sourceId === sourceId &&
+    edit.drag.oldTargetId === targetId;
+
+  const gridPatternId = "smallGrid";
+
+  return (
+    <Box position="relative" w="100%" h="100%">
+      {layoutError && (
+        <Text padding="20px" position="absolute">
+          ❌ {layoutError.toString()}
+        </Text>
+      )}
+      <svg
+        id="zdg-graph"
+        ref={zoom.svgRef}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "block",
+          userSelect: "none",
+          // Pointer drags are ours, not the browser's to scroll with.
+          touchAction: "none",
+        }}
+        // Stop the browser dragging issue links, which would cancel our drag.
+        onDragStart={(event) => event.preventDefault()}
+        className={ctrlDown ? "zdg-dependency-edit-mode" : undefined}
+        onPointerDown={lasso.onBackgroundPointerDown}
+      >
+        <defs>
+          {showGrid && (
+            <pattern
+              id={gridPatternId}
+              width={dims.gridWidth}
+              height={dims.gridHeight}
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d={`M ${dims.gridWidth} 0 L 0 0 0 ${dims.gridHeight}`}
+                fill="none"
+                strokeWidth={0.5}
+                style={{ stroke: "var(--zdg-grid-stroke)" }}
+              />
+            </pattern>
+          )}
+          {edges.map(
+            ({ key, sourceId, targetId, geometry, startColor, endColor }) => (
+              <EdgeGradient
+                key={key}
+                sourceId={sourceId}
+                targetId={targetId}
+                geometry={geometry}
+                startColor={startColor}
+                endColor={endColor}
+              />
+            ),
+          )}
+        </defs>
+
+        <g
+          className="zdg-viewport"
+          ref={viewportRef}
+          transform={zoom.transform.toString()}
+        >
+          <rect
+            className="zdg-background"
+            width={layout.width}
+            height={layout.height}
+            fill={showGrid ? `url(#${gridPatternId})` : undefined}
+            style={showGrid ? undefined : { fill: "var(--zdg-bg-transparent)" }}
+          />
+
+          {selectionRect && (
+            <Outline className="zdg-lassoo" rect={selectionRect} />
+          )}
+          {dropTargetRect && (
+            <Outline className="zdg-drop-target" rect={dropTargetRect} />
+          )}
+
+          <g className="zdg-edges">
+            {edges.map(({ key, sourceId, targetId, geometry }) => (
+              <EdgeLine
+                key={key}
+                sourceId={sourceId}
+                targetId={targetId}
+                geometry={geometry}
+                opacity={edgeOpacity(sourceId, targetId)}
+                hidden={isHiddenForRetarget(sourceId, targetId)}
+              />
+            ))}
+
+            {/* Wide, invisible paths to make edges easy to hover in edit mode. */}
+            <g className="zdg-line-hits">
+              {edges.map(({ key, sourceId, targetId, geometry }) => (
+                <path
+                  key={key}
+                  className="zdg-line-hit"
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={12}
+                  d={geometry.d}
+                  onPointerEnter={(event) =>
+                    edit.onEdgeHitPointerEnter(
+                      {
+                        sourceId,
+                        targetId,
+                        tip: { x: geometry.tip[0], y: geometry.tip[1] },
+                      },
+                      event,
+                    )
+                  }
+                  onPointerLeave={edit.onEdgeUiPointerLeave}
+                />
+              ))}
+            </g>
+          </g>
+
+          <EditUnderlay layout={displayLayout} drag={edit.drag} />
+
+          <g className="zdg-nodes">
+            {orderedNodes.map(({ id, x, y, data }) => {
+              const overlapOpacity = layout.overlapOpacities[id] || 1;
+
+              return (
+                <GraphNode
+                  key={id}
+                  data={data}
+                  x={x}
+                  y={y}
+                  rectWidth={dims.rectWidth}
+                  rectHeight={dims.rectHeight}
+                  fill={getNodeColor(data, pipelineColors, colorMap)}
+                  textColor={getNodeTextColor(data, pipelineColors, colorMap)}
+                  sprintOutlineColor={additionalColors["Selected sprint"]}
+                  opacity={
+                    relatedIds && !relatedIds.has(id)
+                      ? FADED_OPACITY
+                      : overlapOpacity
+                  }
+                  showIssueDetails={!!showIssueDetails}
+                  showIssueEstimates={!!showIssueEstimates}
+                  showIssueSprints={!!showIssueSprints}
+                  showInfoIcon={!!showIssuePreviews}
+                  infoIconVisible={
+                    infoIconId === id && !(ctrlDown && hoveredId === id)
+                  }
+                  isSelected={selectedIds.has(id)}
+                  isDragging={!!drag?.ids.has(id)}
+                  isSearchMatch={
+                    focusedIssueId != null && String(focusedIssueId) === id
+                  }
+                  isDropTarget={edit.drag?.dropTargetId === id}
+                  showDependencyHandle={
+                    ctrlDown && hoveredId === id && !edit.drag && !drag
+                  }
+                  onPointerEnter={onNodePointerEnter}
+                  onPointerLeave={onNodePointerLeave}
+                  onPointerDown={onNodePointerDown}
+                  onInfoIconClick={onInfoIconClick}
+                  onDependencyHandlePointerDown={edit.onNodeHandlePointerDown}
+                />
+              );
+            })}
+          </g>
+
+          <g className="zdg-graph-arrows">
+            {edges.map(({ key, sourceId, targetId, geometry, endColor }) => (
+              <EdgeArrow
+                key={key}
+                geometry={geometry}
+                color={endColor}
+                arrowSize={dims.arrowSize}
+                opacity={edgeOpacity(sourceId, targetId)}
+                hidden={isHiddenForRetarget(sourceId, targetId)}
+              />
+            ))}
+          </g>
+
+          <EditOverlay
+            layout={displayLayout}
+            drag={edit.drag}
+            hoveredEdge={edit.hoveredEdge}
+            onEdgeHandlePointerDown={edit.onEdgeHandlePointerDown}
+            onEdgeDelete={edit.onEdgeDelete}
+            onEdgeUiPointerLeave={edit.onEdgeUiPointerLeave}
+          />
+        </g>
+      </svg>
+
+      <ZoomControls
+        onZoomIn={zoom.zoomIn}
+        onZoomOut={zoom.zoomOut}
+        onFit={zoom.fit}
+      />
+    </Box>
+  );
+}

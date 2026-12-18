@@ -23,7 +23,10 @@ import {
 
 import { useRef, useState } from "react";
 import Sketch from "@uiw/react-color-sketch";
-import { additionalColorDefaults, pipelineColorDefaults } from "../d3/constants";
+import {
+  additionalColorDefaults,
+  pipelineColorDefaults,
+} from "../graph/constants";
 import { deepEquals } from "../utils/common";
 import {
   additionalColorsAtom,

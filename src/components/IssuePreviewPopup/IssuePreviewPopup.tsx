@@ -15,7 +15,10 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
-import { issuePreviewPopupAtom } from "../../store/atoms";
+import {
+  closedIssuePreviewPopup,
+  issuePreviewPopupAtom,
+} from "../../store/atoms";
 import { store } from "../../store/atoms";
 import { calculatePopupPosition } from "../../utils/popup-position";
 
@@ -24,43 +27,17 @@ function IssuePreviewPopup() {
 
   // Get all popup state from the atom
   const popupState = useAtomValue(issuePreviewPopupAtom);
-  const {
-    issueData,
-    isOpen,
-    position,
-    isMeasuring,
-    originalX,
-    originalY,
-    panZoomInstance,
-    dagWidth,
-    dagHeight,
-  } = popupState;
+  const { issueData, isOpen, position, isMeasuring, anchor } = popupState;
 
   // Handler for when popup dimensions are measured
   const handlePopupMeasured = useCallback(
     (dimensions: { width: number; height: number }) => {
-      if (
-        !issueData ||
-        !isMeasuring ||
-        originalX === undefined ||
-        originalY === undefined
-      ) {
-        return;
-      }
-
-      // Get the SVG element
-      const svgElement = document.querySelector("#zdg-graph") as SVGSVGElement;
-      if (!svgElement) {
-        console.warn("SVG element not found for popup positioning");
+      if (!issueData || !isMeasuring || !anchor) {
         return;
       }
 
       // Calculate the correct position with actual dimensions
-      const { x, y } = calculatePopupPosition(originalX, originalY, {
-        svgElement,
-        panZoomInstance,
-        dagWidth,
-        dagHeight,
+      const { x, y } = calculatePopupPosition(anchor, {
         popupWidth: dimensions.width,
         popupHeight: dimensions.height,
       });
@@ -71,22 +48,10 @@ function IssuePreviewPopup() {
         isMeasuring: false,
         issueData,
         position: { x, y },
-        originalX,
-        originalY,
-        panZoomInstance,
-        dagWidth: dagWidth || 0,
-        dagHeight: dagHeight || 0,
+        anchor,
       });
     },
-    [
-      issueData,
-      isMeasuring,
-      originalX,
-      originalY,
-      panZoomInstance,
-      dagWidth,
-      dagHeight,
-    ],
+    [issueData, isMeasuring, anchor],
   );
 
   // Callback to measure popup dimensions when in measuring mode
@@ -146,17 +111,7 @@ function IssuePreviewPopup() {
   }, [issueData]);
 
   const closePopup = useCallback(() => {
-    store.set(issuePreviewPopupAtom, {
-      isOpen: false,
-      issueData: null,
-      position: { x: 0, y: 0 },
-      isMeasuring: false,
-      originalX: undefined,
-      originalY: undefined,
-      panZoomInstance: null,
-      dagWidth: 0,
-      dagHeight: 0,
-    });
+    store.set(issuePreviewPopupAtom, closedIssuePreviewPopup);
   }, []);
 
   useEffect(() => {
