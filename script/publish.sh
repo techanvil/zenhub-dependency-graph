@@ -4,8 +4,9 @@
 # from the epigraph/ folder of the techanvil/techanvil.github.io repository.
 #
 # The old address, https://techanvil.github.io/zenhub-dependency-graph/, is
-# this repository's own GitHub Pages site (the gh-pages branch), which only
-# redirects to the new one.
+# the zenhub-dependency-graph/ folder of the same repository, which only
+# redirects to the new one. This repository has no Pages site of its own, as
+# it would be served at the same address as the app.
 
 set -eu
 
@@ -41,7 +42,7 @@ if git diff --cached --quiet; then
 	exit 0
 fi
 
-git commit --quiet -m "Publish Epigraph from techanvil/zenhub-dependency-graph@$source_commit."
+git commit --quiet -m "Publish Epigraph from techanvil/epigraph@$source_commit."
 git push --quiet origin HEAD:main
 
 echo "Published to https://techanvil.github.io/epigraph/ (it can take a minute to show)."
