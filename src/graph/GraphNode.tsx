@@ -29,7 +29,7 @@ export interface GraphNodeProps {
   showDependencyHandle: boolean;
   onPointerEnter?: (id: string, event: React.PointerEvent) => void;
   onPointerLeave?: (id: string, event: React.PointerEvent) => void;
-  onPointerDown?: (id: string, event: React.PointerEvent) => void;
+  onPointerDown?: (id: string, event: React.PointerEvent<SVGGElement>) => void;
   onInfoIconClick?: (id: string, event: React.MouseEvent) => void;
   onDependencyHandlePointerDown?: (
     id: string,

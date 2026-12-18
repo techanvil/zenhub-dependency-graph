@@ -15,7 +15,11 @@ const BUTTON_ZOOM_FACTOR = 1.4;
 // Elements that handle their own dragging, so modifier-drags starting on
 // them mustn't pan.
 const NO_PAN_SELECTOR =
-  ".zdg-node, .zdg-dependency-handle, .zdg-dependency-edge-handle, .zdg-dependency-edge-delete, .zdg-line-hit";
+  ".zdg-dependency-handle, .zdg-dependency-edge-handle, .zdg-dependency-edge-delete, .zdg-line-hit, .zdg-info-icon";
+
+// The user's view, kept while the graph is unmounted (e.g. while it reloads),
+// so that it can be restored for the same epic.
+let savedView: { key: unknown; transform: ZoomTransform } | null = null;
 
 interface UseZoomOptions {
   contentWidth: number;
@@ -85,18 +89,36 @@ export function useZoom<T extends SVGSVGElement>({
             return true;
           }
 
-          // A plain drag lassoes. Holding a modifier pans instead, unless the
-          // drag starts on something that handles its own dragging.
-          return (
-            event.button === 0 &&
-            (event.altKey || event.shiftKey || event.ctrlKey) &&
-            !(event.target as Element).closest?.(NO_PAN_SELECTOR)
-          );
+          if (
+            event.button !== 0 ||
+            !(event.altKey || event.shiftKey || event.ctrlKey)
+          ) {
+            // A plain drag lassoes, or drags a node.
+            return false;
+          }
+
+          const target = event.target as Element;
+
+          if (target.closest?.(NO_PAN_SELECTOR)) {
+            return false;
+          }
+
+          // Alt or Shift-dragging a node moves it, but Ctrl-dragging pans.
+          if (target.closest?.(".zdg-node")) {
+            return event.ctrlKey;
+          }
+
+          return true;
         })
         .on("zoom", (event) => {
           if (event.sourceEvent) {
             hasInteractedRef.current = true;
           }
+
+          savedView = hasInteractedRef.current
+            ? { key: resetKeyRef.current, transform: event.transform }
+            : null;
+
           setTransform(event.transform);
         }),
     [],
@@ -209,6 +231,15 @@ export function useZoom<T extends SVGSVGElement>({
       contentWidth,
       contentHeight,
     );
+
+    // Back on the graph the user was looking at, e.g. after a reload.
+    const restorable = savedView;
+    if (!previousSize.width && restorable && restorable.key === resetKey) {
+      hasInteractedRef.current = true;
+      updateScaleExtent(fitScale);
+      applyTransform(restorable.transform);
+      return;
+    }
 
     if (!hasInteractedRef.current) {
       fit();
