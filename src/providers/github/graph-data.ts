@@ -177,9 +177,8 @@ export async function getGraphData(
         executeQuery(
           getIssuesByIdQueryDocument,
           { ids: chunk, ...fieldVariables },
-          signal,
           // Ids GitHub can't find (e.g. deleted issues) are given as null.
-          { allowPartialData: true },
+          signal,
         ),
       ),
     );

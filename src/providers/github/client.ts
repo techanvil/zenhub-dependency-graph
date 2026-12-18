@@ -3,6 +3,7 @@ import {
   createClient,
   fetchExchange,
   type Client,
+  type CombinedError,
   type DocumentInput,
   type OperationResult,
 } from "urql";
@@ -37,19 +38,46 @@ export function getClient() {
   return client;
 }
 
-interface QueryOptions {
-  /**
-   * Whether to give what data there is despite errors, e.g. for `nodes`,
-   * where GitHub gives an error for each id it can't find.
-   */
-  allowPartialData?: boolean;
+// The errors GitHub gives, alongside the rest of the data, for what isn't
+// there or the token can't read, e.g. a deleted issue, a private repository,
+// or an organisation's project when the token isn't authorised for its SSO.
+const MISSING_DATA_ERROR_TYPES = new Set(["NOT_FOUND", "FORBIDDEN"]);
+
+function getErrorType(error: CombinedError["graphQLErrors"][number]) {
+  // GitHub gives the type beside the message, which urql keeps as the error
+  // itself, or as its original error.
+  const { type } = { ...(error.originalError as object), ...error } as {
+    type?: unknown;
+  };
+
+  return typeof type === "string" ? type : undefined;
 }
 
-/** The result's data, or its error thrown, unless aborted first. */
+/**
+ * Whether the errors are only for data that's missing, so the rest of the
+ * data can still be used.
+ */
+export function isMissingDataError(error: CombinedError) {
+  return (
+    !error.networkError &&
+    !!error.graphQLErrors.length &&
+    error.graphQLErrors.every((graphQLError) => {
+      const type = getErrorType(graphQLError);
+      return !!type && MISSING_DATA_ERROR_TYPES.has(type);
+    })
+  );
+}
+
+/**
+ * The result's data, or its error thrown, unless aborted first. With
+ * `allowMissingData`, the data is given despite errors for data that's
+ * missing (see `isMissingDataError`), which is what the token can't read
+ * left out.
+ */
 async function getData<Data>(
   result: Promise<OperationResult<Data, AnyVariables>>,
   signal: AbortSignal,
-  { allowPartialData = false }: QueryOptions = {},
+  allowMissingData: boolean,
 ): Promise<Data> {
   signal.throwIfAborted();
 
@@ -61,8 +89,12 @@ async function getData<Data>(
 
   const { data, error } = await Promise.race([result, aborted]);
 
-  if (error && !(allowPartialData && data)) {
-    throw error;
+  if (error) {
+    if (!(allowMissingData && data && isMissingDataError(error))) {
+      throw error;
+    }
+
+    console.warn("Some data from GitHub is missing", error.graphQLErrors);
   }
 
   if (!data) {
@@ -76,19 +108,19 @@ export function executeQuery<Data, Variables extends AnyVariables>(
   query: DocumentInput<Data, Variables>,
   variables: Variables,
   signal: AbortSignal,
-  options?: QueryOptions,
 ): Promise<Data> {
-  return getData(
-    getClient().query(query, variables).toPromise(),
-    signal,
-    options,
-  );
+  return getData(getClient().query(query, variables).toPromise(), signal, true);
 }
 
+// A mutation's errors are never ignored, as a refused change would seem done.
 export function executeMutation<Data, Variables extends AnyVariables>(
   mutation: DocumentInput<Data, Variables>,
   variables: Variables,
   signal: AbortSignal,
 ): Promise<Data> {
-  return getData(getClient().mutation(mutation, variables).toPromise(), signal);
+  return getData(
+    getClient().mutation(mutation, variables).toPromise(),
+    signal,
+    false,
+  );
 }
