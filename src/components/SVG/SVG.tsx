@@ -272,8 +272,18 @@ export default function SVG() {
     fetchedRef.current = null;
     fetchingRef.current = null;
 
+    // With no graph chosen (e.g. after switching provider, which clears what
+    // was chosen), take the previous one off the page.
     if (isEmpty(APIKey) || isEmpty(container) || isEmpty(root)) {
       setLoading(false);
+      setFocusedIssueId(null);
+      setGraphRootKey(rootKey);
+      setGraphStatuses([]);
+      setExternalIssues(undefined);
+      setSelfContainedIssues(undefined);
+      setHiddenIssues(undefined);
+      setBaselineGraphData(undefined);
+      setCurrentGraphData(undefined);
       return;
     }
 
@@ -335,6 +345,10 @@ export default function SVG() {
     setBaselineGraphData,
     setCurrentGraphData,
     setFocusedIssueId,
+    setGraphStatuses,
+    setExternalIssues,
+    setSelfContainedIssues,
+    setHiddenIssues,
   ]);
 
   // Filter changes re-filter the fetched data, without fetching it again.
