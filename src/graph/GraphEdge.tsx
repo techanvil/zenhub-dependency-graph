@@ -7,9 +7,15 @@ export function getEdgeKey(sourceId: string, targetId: string) {
   return `${sourceId}--${targetId}`;
 }
 
-// Prefix with a letter so the id is a valid CSS selector.
-export function getGradientId(sourceId: string, targetId: string) {
-  return encodeURIComponent(`s-${getEdgeKey(sourceId, targetId)}`);
+// Prefix with a letter so the id is a valid CSS selector. A graph drawn
+// alongside the main one, such as an exiting one, passes its own prefix so its
+// lines don't pick up the main graph's gradients for the same edge.
+export function getGradientId(
+  sourceId: string,
+  targetId: string,
+  prefix = "s",
+) {
+  return encodeURIComponent(`${prefix}-${getEdgeKey(sourceId, targetId)}`);
 }
 
 export interface EdgeProps {
@@ -20,6 +26,8 @@ export interface EdgeProps {
   endColor: string | undefined;
   opacity: number;
   hidden?: boolean;
+  /** Prefix for the gradient id; see getGradientId. */
+  gradientIdPrefix?: string;
 }
 
 export const EdgeGradient = memo(function EdgeGradient({
@@ -28,12 +36,13 @@ export const EdgeGradient = memo(function EdgeGradient({
   geometry,
   startColor,
   endColor,
+  gradientIdPrefix,
 }: Omit<EdgeProps, "opacity">) {
   const { x1, y1, x2, y2 } = geometry.gradient;
 
   return (
     <linearGradient
-      id={getGradientId(sourceId, targetId)}
+      id={getGradientId(sourceId, targetId, gradientIdPrefix)}
       gradientUnits="userSpaceOnUse"
       x1={x1}
       y1={y1}
@@ -52,6 +61,7 @@ export const EdgeLine = memo(function EdgeLine({
   geometry,
   opacity,
   hidden,
+  gradientIdPrefix,
   animationClassName,
   animationStyle,
 }: Omit<EdgeProps, "startColor" | "endColor"> & {
@@ -67,7 +77,7 @@ export const EdgeLine = memo(function EdgeLine({
       d={geometry.d}
       fill="none"
       strokeWidth={3}
-      stroke={`url(#${getGradientId(sourceId, targetId)})`}
+      stroke={`url(#${getGradientId(sourceId, targetId, gradientIdPrefix)})`}
       opacity={opacity}
       pathLength={animationClassName ? 1 : undefined}
       style={{

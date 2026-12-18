@@ -7,6 +7,9 @@ import type { GraphLayout } from "./layout";
 import { getTimingStyle, type GraphTransitionPlan } from "./transition";
 import type { PipelineColors } from "./types";
 
+// Keeps the old graph's gradients apart from the new graph's for shared edges.
+const EXITING_GRADIENT_PREFIX = "x";
+
 export interface FrameEdge {
   key: string;
   sourceId: string;
@@ -60,6 +63,7 @@ export const ExitingGraph = memo(function ExitingGraph({
               geometry={geometry}
               startColor={startColor}
               endColor={endColor}
+              gradientIdPrefix={EXITING_GRADIENT_PREFIX}
             />
           ),
         )}
@@ -71,6 +75,7 @@ export const ExitingGraph = memo(function ExitingGraph({
           sourceId={sourceId}
           targetId={targetId}
           geometry={geometry}
+          gradientIdPrefix={EXITING_GRADIENT_PREFIX}
           opacity={1}
           animationClassName="zdg-line-exit"
           animationStyle={getTimingStyle(plan.edges.get(key))}

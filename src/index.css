@@ -260,8 +260,9 @@ code {
   }
 }
 
-/* While a graph loads, its dependencies flow from blocker to blocked. */
-.zdg-loading .zdg-line {
+/* While a graph loads, its dependencies flow from blocker to blocked. Lines
+   still drawing in or retracting keep their own animation. */
+.zdg-loading .zdg-line:not(.zdg-line-enter):not(.zdg-line-exit) {
   stroke-dasharray: 6 4;
   animation: zdg-ants 0.6s linear infinite;
 }
@@ -283,7 +284,7 @@ code {
     animation: zdg-fade-in 0.2s ease-out both;
   }
 
-  .zdg-loading .zdg-line {
+  .zdg-loading .zdg-line:not(.zdg-line-enter):not(.zdg-line-exit) {
     stroke-dasharray: none;
     animation: none;
   }
