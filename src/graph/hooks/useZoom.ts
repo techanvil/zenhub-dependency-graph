@@ -17,10 +17,6 @@ const BUTTON_ZOOM_FACTOR = 1.4;
 const NO_PAN_SELECTOR =
   ".zdg-dependency-handle, .zdg-dependency-edge-handle, .zdg-dependency-edge-delete, .zdg-line-hit, .zdg-info-icon";
 
-// The user's view, kept while the graph is unmounted (e.g. while it reloads),
-// so that it can be restored for the same epic.
-let savedView: { key: unknown; transform: ZoomTransform } | null = null;
-
 interface UseZoomOptions {
   contentWidth: number;
   contentHeight: number;
@@ -114,10 +110,6 @@ export function useZoom<T extends SVGSVGElement>({
           if (event.sourceEvent) {
             hasInteractedRef.current = true;
           }
-
-          savedView = hasInteractedRef.current
-            ? { key: resetKeyRef.current, transform: event.transform }
-            : null;
 
           setTransform(event.transform);
         }),
@@ -241,15 +233,6 @@ export function useZoom<T extends SVGSVGElement>({
       contentWidth,
       contentHeight,
     );
-
-    // Back on the graph the user was looking at, e.g. after a reload.
-    const restorable = savedView;
-    if (!previousSize.width && restorable && restorable.key === resetKey) {
-      hasInteractedRef.current = true;
-      updateScaleExtent(fitScale);
-      applyTransform(restorable.transform);
-      return;
-    }
 
     if (!hasInteractedRef.current) {
       fit();

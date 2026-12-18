@@ -9,7 +9,13 @@ import {
   useState,
 } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { Box, Text } from "@chakra-ui/react";
+import {
+  Box,
+  HStack,
+  Spinner,
+  Text,
+  useColorModeValue,
+} from "@chakra-ui/react";
 
 /**
  * Internal dependencies
@@ -80,6 +86,33 @@ function filterGraphData(
   }
 
   return filtered;
+}
+
+function LoadingIndicator() {
+  const bg = useColorModeValue("white", "gray.800");
+  const borderColor = useColorModeValue("gray.300", "gray.600");
+
+  return (
+    <HStack
+      position="absolute"
+      top="16px"
+      left="50%"
+      transform="translateX(-50%)"
+      px="3"
+      py="1"
+      bg={bg}
+      border="1px solid"
+      borderColor={borderColor}
+      borderRadius="full"
+      boxShadow="md"
+      fontSize="small"
+      role="status"
+    >
+      {/* Decorative: the text says it. */}
+      <Spinner size="xs" aria-hidden="true" label="" />
+      <Text>Loading...</Text>
+    </HStack>
+  );
 }
 
 export default function SVG() {
@@ -231,13 +264,20 @@ export default function SVG() {
     showGraph,
   ]);
 
-  if (loading) {
-    return <Text padding="20px">⏳ Loading...</Text>;
-  }
-
+  // The graph stays on screen while it reloads, so the view doesn't jump or
+  // flash, but it's dimmed and can't be edited until the new data is in.
   return (
     <Box h="var(--main-height)" position="relative">
-      <Graph />
+      <Box
+        h="100%"
+        opacity={loading ? 0.4 : 1}
+        pointerEvents={loading ? "none" : undefined}
+        transition="opacity 0.2s"
+        aria-busy={loading}
+      >
+        <Graph />
+      </Box>
+      {loading && <LoadingIndicator />}
       <IssuePreviewPopup />
       <SelectionCountPill />
     </Box>
