@@ -346,10 +346,16 @@ export default function Graph() {
     }
   }, [ctrlDown, edit.drag, hideEdgeUi]);
 
-  const isInteracting = () =>
-    lasso.isLassoingRef.current ||
-    isDraggingRef.current ||
-    edit.isEditDraggingRef.current;
+  // Hover is ignored while lassoing or dragging.
+  const { isLassoingRef } = lasso;
+  const { isEditDraggingRef } = edit;
+  const isInteracting = useCallback(
+    () =>
+      isLassoingRef.current ||
+      isDraggingRef.current ||
+      isEditDraggingRef.current,
+    [isLassoingRef, isDraggingRef, isEditDraggingRef],
+  );
 
   // --- Hover and info icons ---
 
@@ -372,7 +378,7 @@ export default function Graph() {
       setHoveredId(id);
       setInfoIconId(id);
     },
-    [clearInfoIconHide],
+    [isInteracting, clearInfoIconHide],
   );
 
   const onNodePointerLeave = useCallback(
@@ -395,8 +401,7 @@ export default function Graph() {
         }
       }, INFO_ICON_HIDE_DELAY);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clearInfoIconHide],
+    [isInteracting, clearInfoIconHide],
   );
 
   // Closing the popup hides the info icons.
@@ -407,40 +412,43 @@ export default function Graph() {
     }
   }, [isPopupShown]);
 
-  const onInfoIconClick = useCallback((id: string) => {
-    const popup = store.get(issuePreviewPopupAtom);
+  const { svgRef } = zoom;
+  const onInfoIconClick = useCallback(
+    (id: string) => {
+      const popup = store.get(issuePreviewPopupAtom);
 
-    if (popup.isOpen && popup.issueData?.id === id) {
-      store.set(issuePreviewPopupAtom, closedIssuePreviewPopup);
-      return;
-    }
+      if (popup.isOpen && popup.issueData?.id === id) {
+        store.set(issuePreviewPopupAtom, closedIssuePreviewPopup);
+        return;
+      }
 
-    const node = layoutRef.current.nodesById.get(id);
-    const svg = zoom.svgRef.current;
-    if (!node || !svg) return;
+      const node = layoutRef.current.nodesById.get(id);
+      const svg = svgRef.current;
+      if (!node || !svg) return;
 
-    const { data } = node;
-    const svgRect = svg.getBoundingClientRect();
-    const [x, y] = transformRef.current.apply([node.x, node.y]);
+      const { data } = node;
+      const svgRect = svg.getBoundingClientRect();
+      const [x, y] = transformRef.current.apply([node.x, node.y]);
 
-    setInfoIconId(id);
-    store.set(issuePreviewPopupAtom, {
-      isOpen: false,
-      isMeasuring: true,
-      issueData: {
-        id: data.id,
-        title: data.title,
-        body: data.body || "",
-        htmlUrl: data.htmlUrl,
-        assignees: data.assignees || [],
-        estimate: data.estimate == null ? undefined : String(data.estimate),
-        pipelineName: data.pipelineName,
-      },
-      position: { x: -9999, y: -9999 },
-      anchor: { x: svgRect.left + x, y: svgRect.top + y },
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      setInfoIconId(id);
+      store.set(issuePreviewPopupAtom, {
+        isOpen: false,
+        isMeasuring: true,
+        issueData: {
+          id: data.id,
+          title: data.title,
+          body: data.body || "",
+          htmlUrl: data.htmlUrl,
+          assignees: data.assignees || [],
+          estimate: data.estimate == null ? undefined : String(data.estimate),
+          pipelineName: data.pipelineName,
+        },
+        position: { x: -9999, y: -9999 },
+        anchor: { x: svgRect.left + x, y: svgRect.top + y },
+      });
+    },
+    [svgRef],
+  );
 
   // --- Search ---
 

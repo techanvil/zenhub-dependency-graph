@@ -250,9 +250,15 @@ export function useZoom<T extends SVGSVGElement>({
         zoomIdentity.translate(x * ratio, y * ratio).scale(k * ratio),
       );
     }
-    // `fit` and friends are stable; only re-run for size and content changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [size, contentWidth, contentHeight, resetKey]);
+  }, [
+    size,
+    contentWidth,
+    contentHeight,
+    resetKey,
+    fit,
+    applyTransform,
+    updateScaleExtent,
+  ]);
 
   return {
     svgRef,

@@ -4,9 +4,13 @@
  * to its left, and always on screen.
  */
 export function calculatePopupPosition(
-  anchor,
-  { popupWidth = 0, popupHeight = 0, offset = 20 } = {},
-) {
+  anchor: { x: number; y: number },
+  {
+    popupWidth = 0,
+    popupHeight = 0,
+    offset = 20,
+  }: { popupWidth?: number; popupHeight?: number; offset?: number } = {},
+): { x: number; y: number } {
   let left = anchor.x + offset;
   let top = anchor.y;
 
