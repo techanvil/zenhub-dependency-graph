@@ -5,10 +5,10 @@ import {
   type DocumentInput,
   type OperationResult,
 } from "urql";
-import type { AnyVariables } from "@urql/core";
+import type { AnyVariables, OperationContext } from "@urql/core";
 import { authExchange } from "@urql/exchange-auth";
 import { cacheExchange, type Cache } from "@urql/exchange-graphcache";
-import { filter, pipe, subscribe, take } from "wonka";
+import { pipe, subscribe, take } from "wonka";
 
 import { getAPIKey } from "../../store/atoms";
 import { makeDefaultStorage } from "./cache-exchange-storage";
@@ -164,6 +164,7 @@ export function executeQuery<Data, Variables extends AnyVariables>(
   query: DocumentInput<Data, Variables>,
   variables: Variables,
   signal: AbortSignal,
+  context?: Partial<OperationContext>,
 ): Promise<OperationResult<Data, Variables>> {
   const client = getClient();
 
@@ -178,12 +179,13 @@ export function executeQuery<Data, Variables extends AnyVariables>(
     waitForHydration().then(() => {
       if (signal.aborted) return;
 
-      // Only the first complete result is wanted, so stop listening then:
-      // otherwise the query stays live, and graphcache fetches it again
-      // whenever what it read is invalidated.
+      // Only the first result is wanted, so stop listening then: otherwise
+      // the query stays live, and graphcache fetches it again whenever what
+      // it read is invalidated. It's taken even if stale, as graphcache may
+      // not follow a stale result with a fresh one (as with a field that was
+      // null for an error).
       ({ unsubscribe } = pipe(
-        client.query(query, variables),
-        filter((result) => !result.stale && !result.hasNext),
+        client.query(query, variables, context),
         take(1),
         subscribe((result) => {
           resolve(result);
@@ -198,16 +200,29 @@ export function executeMutation<Data, Variables extends AnyVariables>(
   variables: Variables,
   signal: AbortSignal,
 ): Promise<OperationResult<Data, Variables>> {
+  const client = getClient();
+
   return new Promise((resolve) => {
-    const { unsubscribe } = pipe(
-      getClient().mutation(mutation, variables),
-      subscribe((result) => {
-        resolve(result);
-      }),
-    );
+    let unsubscribe = () => {};
 
     signal.addEventListener("abort", () => {
       unsubscribe();
+    });
+
+    // Mutations wait until the stored cache has been read, however long that
+    // takes: what they invalidate (see `invalidateDependencies`) would
+    // otherwise be put back as it was stored, as reading the stored cache
+    // fills in what isn't cached. The storage resolves even when IndexedDB
+    // fails, so this doesn't wait forever.
+    hydrated.then(() => {
+      if (signal.aborted) return;
+
+      ({ unsubscribe } = pipe(
+        client.mutation(mutation, variables),
+        subscribe((result) => {
+          resolve(result);
+        }),
+      ));
     });
   });
 }

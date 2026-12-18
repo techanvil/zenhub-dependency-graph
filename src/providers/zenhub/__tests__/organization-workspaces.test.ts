@@ -79,6 +79,10 @@ describe("getOrganizationWorkspaces", () => {
 
     expect(isComplete).toBe(true);
     expect(workspaces.map(({ id }) => id)).toEqual(["a", "b"]);
+    // From the network, as the cache may give the failure again.
+    expect(executeQuery.mock.calls[2][3]).toEqual({
+      requestPolicy: "network-only",
+    });
   });
 
   it("keeps the pages it had when one still can't be had", async () => {

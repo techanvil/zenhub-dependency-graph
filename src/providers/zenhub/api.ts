@@ -1,3 +1,5 @@
+import type { OperationContext } from "@urql/core";
+
 import type { GraphNodeData } from "../../graph/types";
 import type { ContainerStatus, DependencyWriter } from "../types";
 import { executeMutation, executeQuery } from "./client";
@@ -141,11 +143,13 @@ async function getOrganizationWorkspacesPage(
   zenhubOrganizationId: string,
   after: string | null,
   signal: AbortSignal,
+  context?: Partial<OperationContext>,
 ) {
   const result = await executeQuery(
     getOrganizationWorkspacesQueryDocument,
     { zenhubOrganizationId, after },
     signal,
+    context,
   );
 
   const node = result.data?.node;
@@ -158,26 +162,47 @@ async function getOrganizationWorkspacesPage(
   return node.workspaces;
 }
 
+// How long to wait before asking again for a page that couldn't be had, as
+// asking again at once is likely to be refused again if it was for a limit.
+const WORKSPACES_PAGE_RETRY_DELAY_MS = 1000;
+
+function wait(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const timeout = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timeout);
+      resolve();
+    });
+  });
+}
+
 /** A page of workspaces, asking again once if it can't be had. */
 async function getOrganizationWorkspacesPageWithRetry(
   zenhubOrganizationId: string,
   after: string | null,
   signal: AbortSignal,
 ) {
-  return (
-    (await getOrganizationWorkspacesPage(
-      zenhubOrganizationId,
-      after,
-      signal,
-    )) ??
-    (signal.aborted
-      ? null
-      : await getOrganizationWorkspacesPage(
-          zenhubOrganizationId,
-          after,
-          signal,
-        ))
+  const page = await getOrganizationWorkspacesPage(
+    zenhubOrganizationId,
+    after,
+    signal,
   );
+
+  if (page || signal.aborted) {
+    return page;
+  }
+
+  await wait(WORKSPACES_PAGE_RETRY_DELAY_MS, signal);
+
+  if (signal.aborted) {
+    return null;
+  }
+
+  // From the network, as graphcache may have cached the failure (a field
+  // that was null for an error) and would give it again.
+  return getOrganizationWorkspacesPage(zenhubOrganizationId, after, signal, {
+    requestPolicy: "network-only",
+  });
 }
 
 /** A workspace of an organization's, and whether it seems to be in use. */
