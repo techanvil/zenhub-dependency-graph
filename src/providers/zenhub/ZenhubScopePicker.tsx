@@ -57,6 +57,7 @@ export default function ZenhubScopePicker() {
   );
   const [workspaces, setWorkspaces] = useState<OrganizationWorkspace[]>([]);
   const [recentWorkspaceIds, setRecentWorkspaceIds] = useState<string[]>([]);
+  const [isWorkspaceListComplete, setIsWorkspaceListComplete] = useState(true);
   const [isLoadingWorkspaces, setIsLoadingWorkspaces] = useState(false);
   const [chosenWorkspace, setChosenWorkspace] =
     useState<WorkspaceOption | null>(null);
@@ -157,6 +158,10 @@ export default function ZenhubScopePicker() {
     const controller = new AbortController();
     const { signal } = controller;
 
+    // Don't offer the previous organization's workspaces while loading.
+    setWorkspaces([]);
+    setRecentWorkspaceIds([]);
+    setIsWorkspaceListComplete(true);
     setIsLoadingWorkspaces(true);
 
     Promise.all([
@@ -172,15 +177,17 @@ export default function ZenhubScopePicker() {
         },
       ),
     ])
-      .then(([workspaces, recentIds]) => {
+      .then(([{ workspaces, isComplete }, recentIds]) => {
         setWorkspaces(workspaces);
         setRecentWorkspaceIds(recentIds);
+        setIsWorkspaceListComplete(isComplete);
       })
       .catch((err) => {
         if (signal.aborted) return;
         console.log("getOrganizationWorkspaces error", err);
         setWorkspaces([]);
         setRecentWorkspaceIds([]);
+        setIsWorkspaceListComplete(false);
       })
       .finally(() => {
         if (!signal.aborted) setIsLoadingWorkspaces(false);
@@ -313,6 +320,7 @@ export default function ZenhubScopePicker() {
             key={chosenOrganization?.value}
             workspaces={workspaces}
             recentIds={recentWorkspaceIds}
+            isComplete={isWorkspaceListComplete}
             value={chosenWorkspace}
             isLoading={isLoadingWorkspaces}
             noOptionsMessage={

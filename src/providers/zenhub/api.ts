@@ -158,32 +158,59 @@ async function getOrganizationWorkspacesPage(
   return node.workspaces;
 }
 
+/** A page of workspaces, asking again once if it can't be had. */
+async function getOrganizationWorkspacesPageWithRetry(
+  zenhubOrganizationId: string,
+  after: string | null,
+  signal: AbortSignal,
+) {
+  return (
+    (await getOrganizationWorkspacesPage(
+      zenhubOrganizationId,
+      after,
+      signal,
+    )) ??
+    (signal.aborted
+      ? null
+      : await getOrganizationWorkspacesPage(
+          zenhubOrganizationId,
+          after,
+          signal,
+        ))
+  );
+}
+
 /** A workspace of an organization's, and whether it seems to be in use. */
 export interface OrganizationWorkspace extends Workspace {
   /** Whether it has sprints, releases, projects or related workspaces. */
   isActive: boolean;
 }
 
-/** All of an organization's workspaces, a page at a time. */
+/**
+ * An organization's workspaces, a page at a time.
+ *
+ * A page that can't be had stops the listing, as the next page is asked for
+ * from where it ends, so `isComplete` says whether all of them were had.
+ */
 export async function getOrganizationWorkspaces(
   {
     id: zenhubOrganizationId,
     name: zenhubOrganizationName,
   }: { id: string; name: string },
   signal: AbortSignal,
-): Promise<OrganizationWorkspace[]> {
+): Promise<{ workspaces: OrganizationWorkspace[]; isComplete: boolean }> {
   const workspaces: OrganizationWorkspace[] = [];
   let after: string | null = null;
 
   do {
-    const page = await getOrganizationWorkspacesPage(
+    const page = await getOrganizationWorkspacesPageWithRetry(
       zenhubOrganizationId,
       after,
       signal,
     );
 
     if (!page) {
-      break;
+      return { workspaces, isComplete: false };
     }
 
     workspaces.push(
@@ -206,7 +233,7 @@ export async function getOrganizationWorkspaces(
     after = hasNextPage ? (endCursor ?? null) : null;
   } while (after);
 
-  return workspaces;
+  return { workspaces, isComplete: true };
 }
 
 /** The ids of the organization's workspaces the viewer viewed recently. */
