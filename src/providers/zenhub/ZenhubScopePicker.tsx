@@ -329,6 +329,7 @@ export default function ZenhubScopePicker() {
         chosen={chosenEpic}
         setChosen={setChosenEpic}
         placeholder="Epic, or issue #..."
+        inputHint="Enter an issue number"
         parseInput={parseIssueNumber}
         formatRoot={(root) => `#${root}`}
       />

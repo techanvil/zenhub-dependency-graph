@@ -15,7 +15,11 @@ import {
   rootAtom,
   rootIssueTitleAtom,
 } from "../../store/atoms";
-import { sortOptions, type Option } from "../../components/ScopePicker/options";
+import {
+  pickerSelectStyles,
+  sortOptions,
+  type Option,
+} from "../../components/ScopePicker/options";
 import {
   RootIssueSelect,
   useSelectRoot,
@@ -241,7 +245,11 @@ export default function GitHubScopePicker() {
           <CreatableSelect
             options={projectOptions}
             value={chosenProject}
-            placeholder="Project, or owner/number..."
+            placeholder="Project..."
+            chakraStyles={pickerSelectStyles}
+            noOptionsMessage={() =>
+              "Enter a project as owner/number, or its URL"
+            }
             isValidNewOption={(input) => !!parseProjectRef(input)}
             formatCreateLabel={(input) =>
               `Use project ${formatProjectRef(parseProjectRef(input)!)}`
@@ -263,6 +271,7 @@ export default function GitHubScopePicker() {
               options={iterationOptions}
               value={chosenIteration}
               placeholder="Iteration..."
+              chakraStyles={pickerSelectStyles}
               isClearable
               onChange={(option) => {
                 saveIteration(option?.value ?? "");
@@ -275,7 +284,8 @@ export default function GitHubScopePicker() {
         options={rootOptions}
         chosen={chosenRoot}
         setChosen={setChosenRoot}
-        placeholder="Parent issue, or repo#number..."
+        placeholder="Parent issue..."
+        inputHint="Enter an issue as owner/repo#number, repo#number, or its URL"
         parseInput={(input) => {
           const issueRef = parseIssueRef(input, projectOwner);
           return issueRef ? formatIssueRef(issueRef) : null;
