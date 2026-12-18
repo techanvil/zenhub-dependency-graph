@@ -15,6 +15,7 @@ import {
   Spinner,
   Text,
   useColorModeValue,
+  useToast,
 } from "@chakra-ui/react";
 
 /**
@@ -28,6 +29,7 @@ import {
 } from "../../graph/filters";
 import Graph from "../../graph/Graph";
 import { getGraphData } from "../../data/graph-data";
+import { computePendingDependencyOps } from "../../data/dependency-changes";
 import { isEmpty } from "../../utils/common";
 import {
   APIKeyAtom,
@@ -56,6 +58,7 @@ function filterGraphData(
   fetchedGraphData,
   { showNonEpicIssues, showSelfContainedIssues, showAncestorDependencies },
   pipelineHidden,
+  pendingEdges,
 ) {
   const graphData = cloneGraphData(fetchedGraphData);
   const filtered = {};
@@ -81,6 +84,10 @@ function filterGraphData(
   filtered.baseline = cloneGraphData(graphData);
 
   filtered.current = cloneGraphData(graphData);
+  filtered.droppedEditCount = pendingEdges
+    ? replayPendingEdges(filtered.current, pendingEdges)
+    : 0;
+
   if (!showAncestorDependencies) {
     removeAncestors(filtered.current);
   }
@@ -113,6 +120,64 @@ function LoadingIndicator() {
       <Text>Loading...</Text>
     </HStack>
   );
+}
+
+/**
+ * The dependency edits made to the graph on show that haven't been applied
+ * to Zenhub yet, as the edges they create and delete.
+ */
+function getPendingEdges(filters) {
+  const baseline = store.get(baselineGraphDataAtom);
+  const current = store.get(currentGraphDataAtom);
+
+  if (!baseline || !current) {
+    return null;
+  }
+
+  // Worked out as the header does, against the filters the graph was shown with.
+  const comparable = cloneGraphData(baseline);
+  if (!filters.showAncestorDependencies) {
+    removeAncestors(comparable);
+  }
+
+  const { creates, deletes } = computePendingDependencyOps(comparable, current);
+
+  return creates.length || deletes.length ? { creates, deletes } : null;
+}
+
+/**
+ * Makes unapplied edits again on a newly filtered graph. Returns how many
+ * couldn't be, because they involve issues it no longer shows.
+ */
+function replayPendingEdges(graphData, { creates, deletes }) {
+  const nodesById = new Map(graphData.map((node) => [node.id, node]));
+  let dropped = 0;
+
+  creates.forEach(({ sourceId, targetId }) => {
+    const target = nodesById.get(targetId);
+
+    if (!target || !nodesById.has(sourceId)) {
+      dropped++;
+      return;
+    }
+
+    if (!target.parentIds.includes(sourceId)) {
+      target.parentIds = [...target.parentIds, sourceId];
+    }
+  });
+
+  deletes.forEach(({ sourceId, targetId }) => {
+    const target = nodesById.get(targetId);
+
+    if (!target || !nodesById.has(sourceId)) {
+      dropped++;
+      return;
+    }
+
+    target.parentIds = target.parentIds.filter((id) => id !== sourceId);
+  });
+
+  return dropped;
 }
 
 export default function SVG() {
@@ -157,14 +222,29 @@ export default function SVG() {
   // The data as fetched, before filtering.
   const fetchedRef = useRef(null);
 
+  const toast = useToast();
+
   const showGraph = useCallback(
-    (fetchedGraphData) => {
+    (fetchedGraphData, graphKey, pendingEdges = null) => {
       const { filters, pipelineHidden } = filterSettingsRef.current;
       const filtered = filterGraphData(
         fetchedGraphData,
         filters,
         pipelineHidden,
+        pendingEdges,
       );
+
+      if (filtered.droppedEditCount) {
+        const count = filtered.droppedEditCount;
+        toast({
+          title: `Discarded ${count} unapplied dependency change${count === 1 ? "" : "s"}`,
+          description:
+            "They involved issues that are now hidden from the graph.",
+          status: "warning",
+          duration: 8000,
+          isClosable: true,
+        });
+      }
 
       if (filtered.nonEpicIssues) {
         setNonEpicIssues(filtered.nonEpicIssues);
@@ -177,11 +257,14 @@ export default function SVG() {
       setCurrentGraphData(filtered.current);
 
       fetchedRef.current = {
+        key: graphKey,
         graphData: fetchedGraphData,
         baseline: filtered.baseline,
+        filters,
       };
     },
     [
+      toast,
       setNonEpicIssues,
       setSelfContainedIssues,
       setHiddenIssues,
@@ -191,6 +274,13 @@ export default function SVG() {
   );
 
   useEffect(() => {
+    // Reloading the same graph, e.g. for a settings change, keeps unapplied
+    // dependency edits. They don't carry over to a different graph.
+    const graphKey = JSON.stringify([workspace, epic, sprint]);
+    const previous = fetchedRef.current;
+    const pendingEdges =
+      previous?.key === graphKey ? getPendingEdges(previous.filters) : null;
+
     fetchedRef.current = null;
 
     if (isEmpty(APIKey) || isEmpty(workspace) || isEmpty(epic)) {
@@ -208,7 +298,7 @@ export default function SVG() {
       .then(({ graphData }) => {
         // The searched-for issue may not be in the new graph.
         setFocusedIssueId(null);
-        showGraph(graphData);
+        showGraph(graphData, graphKey, pendingEdges);
       })
       .catch((err) => {
         console.log("getGraphData error", err);
@@ -255,7 +345,7 @@ export default function SVG() {
       return;
     }
 
-    showGraph(fetched.graphData);
+    showGraph(fetched.graphData, fetched.key, getPendingEdges(fetched.filters));
   }, [
     showNonEpicIssues,
     showSelfContainedIssues,
