@@ -41,7 +41,6 @@ import {
   providerMetaAtom,
   type ColorModePreference,
 } from "../../store/atoms";
-import { capitalize } from "../../utils/common";
 import type { AppSettings } from "../../graph/types";
 
 function InfoTooltip({ label }: { label: ReactNode }) {
@@ -341,7 +340,7 @@ export default function SettingsModal({
                 <SectionHeading>Graph contents</SectionHeading>
                 <SettingsCard>
                   <SwitchSetting
-                    label={`Show non-${terms.root} issues`}
+                    label="Show external issues"
                     tooltip={`Include issues that aren't part of the current ${terms.root} but are connected to it through dependencies.`}
                     settingKey="showNonEpicIssues"
                     settings={s}
@@ -446,9 +445,9 @@ export default function SettingsModal({
               <TabPanel>
                 <SettingsCard>
                   <SwitchSetting
-                    label={`Show non-${terms.root} blocked issues`}
+                    label="Show external blocked issues"
                     description="Recommended to leave this off"
-                    tooltip={`${capitalize(`non-${terms.root}`)} issues are issues that aren't part of the current ${terms.root} but are connected to it through dependencies. By default only those that block the ${terms.root}'s issues are shown; enable this to also include ones that are blocked by them. May significantly increase graph size.`}
+                    tooltip={`External issues are issues that aren't part of the current ${terms.root} but are connected to it through dependencies. By default only those that block the ${terms.root}'s issues are shown; enable this to also include ones that are blocked by them. May significantly increase graph size.`}
                     settingKey="showNonEpicBlockedIssues"
                     settings={s}
                     onChange={updateAppSettings}

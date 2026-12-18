@@ -12,19 +12,52 @@
     />
     <link rel="apple-touch-icon" href="/logo192.png" />
     <link rel="manifest" href="/manifest.json" />
-    <title>Epigraph</title>
+    <title>Epigraph: dependency graphs for Zenhub and GitHub issues</title>
+    <link rel="canonical" href="https://techanvil.github.io/epigraph/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Epigraph" />
+    <meta property="og:title" content="Epigraph: the epic dependency graph" />
+    <meta
+      property="og:description"
+      content="See what blocks what, for Zenhub epics and GitHub parent issues."
+    />
+    <meta property="og:url" content="https://techanvil.github.io/epigraph/" />
+    <meta
+      property="og:image"
+      content="https://techanvil.github.io/epigraph/social-preview.png"
+    />
+    <meta
+      property="og:image:alt"
+      content="A dependency graph of issues, coloured by status."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
-    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <noscript>
+      <p>
+        Epigraph, the epic dependency graph, shows which issues block which, for
+        a Zenhub epic, or a GitHub parent issue and its sub-issues.
+      </p>
+      <p>You need to enable JavaScript to run it.</p>
+      <p>
+        <a href="https://github.com/techanvil/zenhub-dependency-graph"
+          >Epigraph on GitHub</a
+        >
+      </p>
+    </noscript>
     <script>
       // Prevents flash of wrong theme on load.
       // Reads the user preference and Chakra's resolved color mode from localStorage.
-      (function() {
+      (function () {
         var pref;
-        try { pref = JSON.parse(localStorage.getItem("colorModePreference")); } catch(e) {}
+        try {
+          pref = JSON.parse(localStorage.getItem("colorModePreference"));
+        } catch (e) {}
         var mode = pref || "system";
         if (mode === "system") {
-          mode = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          mode = window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
         }
         var cl = document.documentElement.classList;
         cl.add(mode === "dark" ? "chakra-ui-dark" : "chakra-ui-light");
