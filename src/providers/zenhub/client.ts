@@ -7,8 +7,8 @@ import {
 } from "urql";
 import type { AnyVariables } from "@urql/core";
 import { authExchange } from "@urql/exchange-auth";
-import { cacheExchange } from "@urql/exchange-graphcache";
-import { pipe, subscribe } from "wonka";
+import { cacheExchange, type Cache } from "@urql/exchange-graphcache";
+import { filter, pipe, subscribe, take } from "wonka";
 
 import { getAPIKey } from "../../store/atoms";
 import { makeDefaultStorage } from "./cache-exchange-storage";
@@ -65,6 +65,31 @@ export async function clearCache() {
   await getStorage().clear();
 }
 
+/**
+ * Forgets the issues' dependencies, so that they're fetched again when next
+ * asked for, rather than read from the cache, as of before they changed.
+ */
+function invalidateDependencies(
+  cache: Cache,
+  issueIds: readonly (string | null | undefined)[],
+) {
+  for (const id of issueIds) {
+    if (!id) continue;
+
+    const issue = { __typename: "Issue", id };
+
+    for (const { fieldName, arguments: args } of cache.inspectFields(issue)) {
+      if (fieldName === "blockingIssues" || fieldName === "blockedIssues") {
+        cache.invalidate(issue, fieldName, args ?? undefined);
+      }
+    }
+  }
+}
+
+interface DependencyItemInput {
+  id?: string;
+}
+
 /** The client, made when first needed, as it needs the endpoint URL. */
 export function getClient() {
   client ??= createClient({
@@ -98,6 +123,32 @@ export function getClient() {
           // Estimate doesn't have an id, this tells URQL to embed Estimate objects in their parent.
           Estimate: () => null,
         },
+        updates: {
+          Mutation: {
+            createBlockage(_result, args, cache) {
+              const { blocking, blocked } = (args.input ?? {}) as {
+                blocking?: DependencyItemInput;
+                blocked?: DependencyItemInput;
+              };
+
+              invalidateDependencies(cache, [blocking?.id, blocked?.id]);
+            },
+            deleteIssueDependency(result, _args, cache) {
+              const { issueDependency } = (result.deleteIssueDependency ??
+                {}) as {
+                issueDependency?: {
+                  blockingIssue?: { id?: string };
+                  blockedIssue?: { id?: string };
+                };
+              };
+
+              invalidateDependencies(cache, [
+                issueDependency?.blockingIssue?.id,
+                issueDependency?.blockedIssue?.id,
+              ]);
+            },
+          },
+        },
       }),
       fetchExchange,
     ],
@@ -124,8 +175,13 @@ export function executeQuery<Data, Variables extends AnyVariables>(
     waitForHydration().then(() => {
       if (signal.aborted) return;
 
+      // Only the first complete result is wanted, so stop listening then:
+      // otherwise the query stays live, and graphcache fetches it again
+      // whenever what it read is invalidated.
       ({ unsubscribe } = pipe(
         client.query(query, variables),
+        filter((result) => !result.stale && !result.hasNext),
+        take(1),
         subscribe((result) => {
           resolve(result);
         }),
