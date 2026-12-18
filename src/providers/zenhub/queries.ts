@@ -418,6 +418,13 @@ export const deleteIssueDependencyMutationDocument = graphql(`
     ) {
       issueDependency {
         id
+        # For the cache, to know which issues' dependencies have changed.
+        blockingIssue {
+          id
+        }
+        blockedIssue {
+          id
+        }
       }
     }
   }

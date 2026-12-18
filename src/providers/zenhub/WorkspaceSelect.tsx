@@ -19,7 +19,10 @@ export type WorkspaceOption = Option & Omit<Workspace, "id">;
 
 type ShowAllOption = Option & { showAll: true };
 
-type Item = WorkspaceOption | ShowAllOption;
+// Says that not all of the workspaces could be loaded; it can't be chosen.
+type NoticeOption = Option & { notice: true };
+
+type Item = WorkspaceOption | ShowAllOption | NoticeOption;
 
 export function workspaceToOption({
   id,
@@ -109,6 +112,7 @@ export function WorkspaceSelect({
   recentIds,
   value,
   onChange,
+  isComplete,
   isLoading,
   noOptionsMessage,
 }: {
@@ -116,6 +120,8 @@ export function WorkspaceSelect({
   recentIds: readonly string[];
   value: WorkspaceOption | null;
   onChange: (workspace: WorkspaceOption) => void;
+  /** Whether all of the organization's workspaces could be loaded. */
+  isComplete: boolean;
   isLoading: boolean;
   noOptionsMessage: string;
 }) {
@@ -131,17 +137,27 @@ export function WorkspaceSelect({
     showAll: showAll || inputValue !== "",
   });
 
-  const options: (Item | GroupBase<Item>)[] =
-    hiddenCount > 0
+  const options: (Item | GroupBase<Item>)[] = [
+    ...groups,
+    ...(hiddenCount > 0
       ? [
-          ...groups,
           {
             label: `Show ${hiddenCount} more…`,
             value: "",
-            showAll: true,
+            showAll: true as const,
           },
         ]
-      : groups;
+      : []),
+    ...(!isComplete && !isLoading
+      ? [
+          {
+            label: "Some workspaces couldn't be loaded",
+            value: "",
+            notice: true as const,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <Select<Item, false, GroupBase<Item>>
@@ -151,12 +167,21 @@ export function WorkspaceSelect({
       placeholder="Workspace..."
       chakraStyles={pickerSelectStyles}
       noOptionsMessage={() => noOptionsMessage}
+      isOptionDisabled={(item) => "notice" in item}
+      // The notice is kept when searching, as what's searched for may be one
+      // of the workspaces that couldn't be loaded.
+      filterOption={({ data, label }, input) =>
+        "notice" in data ||
+        label.toLowerCase().includes(input.trim().toLowerCase())
+      }
       menuIsOpen={menuIsOpen}
       onMenuOpen={() => setMenuIsOpen(true)}
       onMenuClose={() => setMenuIsOpen(false)}
       onInputChange={setInputValue}
       onChange={(item) => {
         if (!item) return;
+
+        if ("notice" in item) return;
 
         if ("showAll" in item) {
           setShowAll(true);
