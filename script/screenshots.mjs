@@ -31,6 +31,11 @@ const outDir = join(repoRoot, "docs", "screenshots");
 
 const VIEWPORT = { width: 1440, height: 900 };
 
+// The image shown for links to the app, e.g. in chat apps and search
+// results, at the size they expect.
+const SOCIAL_PREVIEW_PATH = join(repoRoot, "public", "social-preview.png");
+const SOCIAL_PREVIEW_VIEWPORT = { width: 1200, height: 630 };
+
 const appSettings = {
   showIssueDetails: true,
   showNonEpicIssues: true,
@@ -60,9 +65,9 @@ async function startServer() {
   return server;
 }
 
-async function openApp(browser, baseUrl, { colorMode }) {
+async function openApp(browser, baseUrl, { colorMode, viewport = VIEWPORT }) {
   const context = await browser.newContext({
-    viewport: VIEWPORT,
+    viewport,
     deviceScaleFactor: 2,
     colorScheme: colorMode,
   });
@@ -118,7 +123,7 @@ async function settle(page) {
 }
 
 async function shoot(page, name, locator) {
-  const path = join(outDir, `${name}.png`);
+  const path = name.endsWith(".png") ? name : join(outDir, `${name}.png`);
   await (locator ?? page).screenshot({ path, animations: "disabled" });
   console.log(`Saved ${path}`);
 }
@@ -165,6 +170,16 @@ async function takeScreenshots(browser, baseUrl) {
   }
 }
 
+async function takeSocialPreview(browser, baseUrl) {
+  const { context, page } = await openApp(browser, baseUrl, {
+    colorMode: "light",
+    viewport: SOCIAL_PREVIEW_VIEWPORT,
+  });
+
+  await shoot(page, SOCIAL_PREVIEW_PATH);
+  await context.close();
+}
+
 await mkdir(outDir, { recursive: true });
 
 const server = await startServer();
@@ -173,6 +188,7 @@ const browser = await launchBrowser();
 try {
   const baseUrl = server.resolvedUrls.local[0];
   await takeScreenshots(browser, baseUrl);
+  await takeSocialPreview(browser, baseUrl);
 } finally {
   await browser.close();
   await server.close();

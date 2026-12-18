@@ -1,6 +1,6 @@
 # Epigraph
 
-The epic dependency graph: shows which issues block which, for a Zenhub epic or a GitHub parent issue. Formerly ZDG, the Zenhub Dependency Graph.
+The epic dependency graph: shows which issues block which, for a Zenhub epic, or a GitHub parent issue and its sub-issues. Formerly ZDG, the Zenhub Dependency Graph.
 
 **Try it at https://techanvil.github.io/epigraph/**
 
