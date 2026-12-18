@@ -48,19 +48,17 @@ import {
   activePaneAtom,
   appSettingsAtom,
   baselineGraphDataAtom,
-  containerAtom,
   coordinateOverridesAtom,
   currentGraphDataAtom,
   externalIssuesAtom,
   focusedIssueIdAtom,
   hiddenIssuesAtom,
-  iterationAtom,
   PANES,
   type Pane,
   providerIdAtom,
-  rootAtom,
   rootIssueTitleAtom,
   selfContainedIssuesAtom,
+  switchProviderAtom,
 } from "../../store/atoms";
 import { copyPNG, downloadSVG } from "../../utils/svg";
 import {
@@ -595,10 +593,8 @@ function FindIssueModal({
  * Chooses the service to graph issues from. Only shown when there's a choice.
  */
 function ProviderSelect() {
-  const [providerId, saveProviderId] = useAtom(providerIdAtom);
-  const saveContainer = useSetAtom(containerAtom);
-  const saveRoot = useSetAtom(rootAtom);
-  const saveIteration = useSetAtom(iterationAtom);
+  const providerId = useAtomValue(providerIdAtom);
+  const switchProvider = useSetAtom(switchProviderAtom);
 
   const options: Option[] = Object.values(providers).map(({ id, name }) => ({
     label: name,
@@ -617,13 +613,8 @@ function ProviderSelect() {
           value={options.find(({ value }) => value === providerId)}
           onChange={(option) => {
             if (!option || !isProviderId(option.value)) return;
-            if (option.value === providerId) return;
 
-            // What's chosen in one service means nothing in another.
-            saveContainer("");
-            saveRoot("");
-            saveIteration("");
-            saveProviderId(option.value);
+            switchProvider(option.value);
           }}
         />
       </Box>
