@@ -11,6 +11,5 @@ export default defineConfig({
     outDir: "build",
     sourcemap: true,
   },
-  base:
-    process.env.NODE_ENV === "production" ? "/zenhub-dependency-graph/" : "/",
+  base: process.env.NODE_ENV === "production" ? "/epigraph/" : "/",
 });
