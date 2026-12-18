@@ -82,9 +82,52 @@ export function getSelectionRect(
 
 const emptySelection: ReadonlySet<string> = new Set();
 
+// How far, in screen pixels, a finger can move and still tap.
+const TAP_SLOP = 10;
+
+/**
+ * Calls `onTap` if the touch is let go of without moving, and without another
+ * finger going down, which would make it a pinch.
+ */
+function watchForTap(event: React.PointerEvent, onTap: () => void) {
+  const { pointerId, clientX, clientY } = event;
+
+  function onPointerMove(moveEvent: PointerEvent) {
+    if (
+      moveEvent.pointerId === pointerId &&
+      Math.hypot(moveEvent.clientX - clientX, moveEvent.clientY - clientY) >
+        TAP_SLOP
+    ) {
+      cleanUp();
+    }
+  }
+
+  function onPointerUp(upEvent: PointerEvent) {
+    if (upEvent.pointerId !== pointerId) return;
+
+    cleanUp();
+    if (upEvent.type === "pointerup") {
+      onTap();
+    }
+  }
+
+  function cleanUp() {
+    window.removeEventListener("pointermove", onPointerMove, true);
+    window.removeEventListener("pointerup", onPointerUp, true);
+    window.removeEventListener("pointercancel", onPointerUp, true);
+    window.removeEventListener("pointerdown", cleanUp, true);
+  }
+
+  window.addEventListener("pointermove", onPointerMove, true);
+  window.addEventListener("pointerup", onPointerUp, true);
+  window.addEventListener("pointercancel", onPointerUp, true);
+  window.addEventListener("pointerdown", cleanUp, true);
+}
+
 /**
  * Drag on the graph background to select the nodes inside a box. A click on
- * the background clears the selection.
+ * the background clears the selection. Touch drags on the background pan
+ * instead.
  */
 export function useLasso({ viewportRef, layoutRef, onStart }: UseLassoOptions) {
   const [selectedIds, setSelectedIds] =
@@ -108,6 +151,15 @@ export function useLasso({ viewportRef, layoutRef, onStart }: UseLassoOptions) {
         event.ctrlKey ||
         !viewportRef.current
       ) {
+        return;
+      }
+
+      // A touch on the background pans (see `useZoom`), so it doesn't lasso
+      // too. A tap still clears the selection.
+      if (event.pointerType === "touch") {
+        if (event.isPrimary) {
+          watchForTap(event, clearSelection);
+        }
         return;
       }
 

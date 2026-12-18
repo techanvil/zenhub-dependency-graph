@@ -80,9 +80,18 @@ export function useZoom<T extends SVGSVGElement>({
             return true;
           }
 
-          // Touch gestures pan and zoom as usual.
+          const target = event.target as Element;
+
+          // Touch gestures pan and zoom as usual, except that one finger on
+          // a node or a control that handles its own dragging drags that
+          // instead. A second finger, wherever it lands, starts a pinch: d3
+          // takes up every finger down, including one it didn't pan with.
+          // (`useNodeDrag` gives up the node when that happens.)
           if (event.type.startsWith("touch")) {
-            return true;
+            return (
+              event.touches.length > 1 ||
+              !target.closest?.(`${NO_PAN_SELECTOR}, .zdg-node`)
+            );
           }
 
           if (
@@ -92,8 +101,6 @@ export function useZoom<T extends SVGSVGElement>({
             // A plain drag lassoes, or drags a node.
             return false;
           }
-
-          const target = event.target as Element;
 
           if (target.closest?.(NO_PAN_SELECTOR)) {
             return false;

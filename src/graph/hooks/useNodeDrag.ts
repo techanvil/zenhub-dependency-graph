@@ -62,8 +62,14 @@ export function useNodeDrag({
 
   const onNodePointerDown = useCallback(
     (id: string, event: React.PointerEvent<SVGGElement>) => {
-      // Ctrl is for editing dependencies, and Ctrl-drag pans.
-      if (event.button !== 0 || event.ctrlKey || !viewportRef.current) {
+      // Ctrl is for editing dependencies, and Ctrl-drag pans. A second
+      // finger is pinching (see `useZoom`).
+      if (
+        event.button !== 0 ||
+        event.ctrlKey ||
+        !event.isPrimary ||
+        !viewportRef.current
+      ) {
         return;
       }
 
@@ -101,13 +107,32 @@ export function useNodeDrag({
         setDrag({ ids, ...offset, anchorId: id, isSelectionDrag });
       }
 
-      // Losing capture (e.g. to the browser) ends the drag too, rather than
-      // leaving it stuck.
-      function onPointerUp() {
+      function removeListeners() {
         svg!.removeEventListener("pointermove", onPointerMove);
         svg!.removeEventListener("pointerup", onPointerUp);
         svg!.removeEventListener("pointercancel", onPointerUp);
         svg!.removeEventListener("lostpointercapture", onPointerUp);
+        window.removeEventListener("pointerdown", onOtherPointerDown, true);
+      }
+
+      // A second finger starts a pinch, which pans and zooms instead, so the
+      // node goes back where it was.
+      function onOtherPointerDown(downEvent: PointerEvent) {
+        if (downEvent.pointerId === event.pointerId) return;
+
+        removeListeners();
+        if (svg!.hasPointerCapture(event.pointerId)) {
+          svg!.releasePointerCapture(event.pointerId);
+        }
+
+        isDraggingRef.current = false;
+        setDrag(null);
+      }
+
+      // Losing capture (e.g. to the browser) ends the drag too, rather than
+      // leaving it stuck.
+      function onPointerUp() {
+        removeListeners();
 
         isDraggingRef.current = false;
         setDrag(null);
@@ -142,6 +167,9 @@ export function useNodeDrag({
       svg.addEventListener("pointerup", onPointerUp);
       svg.addEventListener("pointercancel", onPointerUp);
       svg.addEventListener("lostpointercapture", onPointerUp);
+      if (event.pointerType === "touch") {
+        window.addEventListener("pointerdown", onOtherPointerDown, true);
+      }
     },
     [viewportRef, layoutRef, selectedIdsRef],
   );
