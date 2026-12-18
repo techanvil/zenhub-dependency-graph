@@ -2,7 +2,7 @@
 
 The epic dependency graph: shows which issues block which, for a Zenhub epic or a GitHub parent issue. Formerly ZDG, the Zenhub Dependency Graph.
 
-https://techanvil.github.io/zenhub-dependency-graph/
+https://techanvil.github.io/epigraph/
 
 For the Epigraph integration with Gemini, see https://github.com/techanvil/chrysalis/
 
