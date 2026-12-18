@@ -34,6 +34,17 @@ import {
   pipelineHiddenAtom,
 } from "../store/atoms";
 
+interface LegendItemProps {
+  label: string;
+  color: string;
+  colors: Record<string, string>;
+  isSolo?: boolean;
+  saveColors: (colors: Record<string, string>) => void;
+  /** Only given for items that can be hidden. */
+  isHidden?: boolean;
+  saveIsHidden?: (isHidden: boolean, isCtrlPressed: boolean) => void;
+}
+
 function LegendItem({
   label,
   color,
@@ -42,7 +53,7 @@ function LegendItem({
   saveColors,
   isHidden,
   saveIsHidden,
-}) {
+}: LegendItemProps) {
   const { isOpen, onToggle, onClose } = useDisclosure();
 
   const [hex, setHex] = useState(color);
@@ -113,8 +124,8 @@ function LegendItem({
           // The switch shows the visible state, so we need to invert isHidden.
           isChecked={!isHidden}
           onChange={(e) => {
-            const isCtrlPressed = !!e.nativeEvent.ctrlKey;
-            saveIsHidden(isHidden, isCtrlPressed);
+            const isCtrlPressed = !!(e.nativeEvent as MouseEvent).ctrlKey;
+            saveIsHidden?.(isHidden, isCtrlPressed);
           }}
         />
       )}
@@ -133,14 +144,14 @@ export function Legend() {
     onOpen: onResetOpen,
     onClose: onResetClose,
   } = useDisclosure();
-  const resetCancelRef = useRef();
+  const resetCancelRef = useRef<HTMLButtonElement>(null);
 
   const {
     isOpen: isUnhideOpen,
     onOpen: onUnhideOpen,
     onClose: onUnhideClose,
   } = useDisclosure();
-  const unhideCancelRef = useRef();
+  const unhideCancelRef = useRef<HTMLButtonElement>(null);
 
   const pipelineColorItems = Object.entries(pipelineColors);
 

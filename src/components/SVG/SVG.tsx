@@ -24,7 +24,11 @@ import {
 import Graph from "../../graph/Graph";
 import { getGraphData } from "../../data/graph-data";
 import { computePendingDependencyOps } from "../../data/dependency-changes";
-import { filterGraphData } from "../../data/filter-graph-data";
+import {
+  filterGraphData,
+  type DroppedEdit,
+  type PendingEdges,
+} from "../../data/filter-graph-data";
 import { isEmpty } from "../../utils/common";
 import {
   APIKeyAtom,
@@ -43,6 +47,7 @@ import {
 } from "../../store/atoms";
 import IssuePreviewPopup from "../IssuePreviewPopup/IssuePreviewPopup";
 import SelectionCountPill from "../SelectionCountPill/SelectionCountPill";
+import type { GraphData } from "../../graph/types";
 
 function LoadingIndicator() {
   const bg = useColorModeValue("white", "gray.800");
@@ -75,7 +80,7 @@ function LoadingIndicator() {
  * The dependency edits made to the graph on show that haven't been applied
  * to Zenhub yet, as the edges they create and delete.
  */
-function getPendingEdges() {
+function getPendingEdges(): PendingEdges | null {
   const baseline = store.get(baselineGraphDataAtom);
   const current = store.get(currentGraphDataAtom);
 
@@ -94,7 +99,11 @@ function getPendingEdges() {
  * a dropped one (e.g. the removal half of a retarget) are kept: naming each
  * one lets the user see what's left.
  */
-function DroppedEditsDescription({ dropped }) {
+function DroppedEditsDescription({
+  dropped,
+}: {
+  dropped: readonly DroppedEdit[];
+}) {
   return (
     <>
       <Box as="ul" pl="4">
@@ -119,7 +128,7 @@ export default function SVG() {
   const [fetchCount, setFetchCount] = useState(0);
   // The epic of the graph on screen, which lags behind the selected epic while
   // a new one loads.
-  const [graphEpic, setGraphEpic] = useState(null);
+  const [graphEpic, setGraphEpic] = useState<number | "" | null>(null);
 
   const setNonEpicIssues = useSetAtom(nonEpicIssuesAtom);
   const setSelfContainedIssues = useSetAtom(selfContainedIssuesAtom);
@@ -142,25 +151,40 @@ export default function SVG() {
   // ...and the rest only change how the graph is drawn, which `Graph` handles,
   // including whether ancestor dependencies are shown.
 
-  const filterSettingsRef = useRef();
+  const filterSettingsRef = useRef<{
+    filters: { showNonEpicIssues: boolean; showSelfContainedIssues: boolean };
+    pipelineHidden: Record<string, boolean>;
+  }>();
   filterSettingsRef.current = {
     filters: { showNonEpicIssues, showSelfContainedIssues },
     pipelineHidden,
   };
 
   // The data as fetched, before filtering.
-  const fetchedRef = useRef(null);
+  const fetchedRef = useRef<{
+    key: string;
+    graphData: GraphData;
+    baseline: GraphData;
+  } | null>(null);
   // The graph being fetched, and the unapplied edits to make again on it. Kept
   // until the fetch finishes, so a fetch that replaces it (e.g. for a quick
   // second settings change) still has the edits, which the graph no longer
   // has a baseline to work out from.
-  const fetchingRef = useRef(null);
+  const fetchingRef = useRef<{
+    key: string;
+    pendingEdges: PendingEdges | null;
+  } | null>(null);
 
   const toast = useToast();
 
   const showGraph = useCallback(
-    (fetchedGraphData, graphKey, pendingEdges = null) => {
-      const { filters, pipelineHidden } = filterSettingsRef.current;
+    (
+      fetchedGraphData: GraphData,
+      graphKey: string,
+      pendingEdges: PendingEdges | null = null,
+    ) => {
+      // Always set during render, before effects run.
+      const { filters, pipelineHidden } = filterSettingsRef.current!;
       const filtered = filterGraphData(
         fetchedGraphData,
         filters,
@@ -210,7 +234,7 @@ export default function SVG() {
     // Reloading the same graph, e.g. for a settings change, keeps unapplied
     // dependency edits. They don't carry over to a different graph.
     const graphKey = JSON.stringify([workspace, epic, sprint]);
-    let pendingEdges = null;
+    let pendingEdges: PendingEdges | null = null;
     if (fetchedRef.current?.key === graphKey) {
       pendingEdges = getPendingEdges();
     } else if (fetchingRef.current?.key === graphKey) {
@@ -220,7 +244,7 @@ export default function SVG() {
     fetchedRef.current = null;
     fetchingRef.current = null;
 
-    if (isEmpty(APIKey) || isEmpty(workspace) || isEmpty(epic)) {
+    if (isEmpty(APIKey) || isEmpty(workspace) || epic === "") {
       setLoading(false);
       return;
     }
@@ -235,7 +259,12 @@ export default function SVG() {
     const { signal } = controller;
 
     getGraphData(workspace, sprint, epic, { showNonEpicBlockedIssues }, signal)
-      .then(({ graphData }) => {
+      .then((result) => {
+        if (!result) {
+          throw new Error("No graph data");
+        }
+        const { graphData } = result;
+
         if (signal.aborted) {
           return;
         }

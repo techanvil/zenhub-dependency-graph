@@ -21,7 +21,7 @@ import SettingsModal from "./components/SettingsModal/SettingsModal";
 import SVG from "./components/SVG/SVG";
 import Panel from "./Panel";
 import { APIKeyAtom, undoCoordinateOverridesAtom, store } from "./store/atoms";
-import { Session, SignInFunction, SignOutFunction } from "./auth-types";
+import type { AppAuthentication, AppPanel } from "./app-types";
 import { useColorModeSync } from "./hooks/useColorModeSync";
 
 // Responsive popover styling. See https://github.com/chakra-ui/chakra-ui/issues/2609
@@ -56,21 +56,8 @@ export const theme = extendTheme({
 interface AppProps {
   // These optional props are provided for the chrysalis/Gemini integration,
   // See https://github.com/techanvil/chrysalis
-  authentication?: {
-    // TODO: Provide abstractions around these types from @auth/core.
-    session: Session | null;
-    signIn: () => ReturnType<SignInFunction<"email">>;
-    signInLabel: string;
-    signOut: SignOutFunction;
-  };
-  panel?: {
-    buttonTitle: string;
-    PanelComponent: ({
-      graphData,
-    }: {
-      graphData: any; // GraphData type to be defined.
-    }) => React.ReactNode;
-  };
+  authentication?: AppAuthentication;
+  panel?: AppPanel;
 }
 
 function AppContent({ authentication, panel }: AppProps) {
