@@ -28,12 +28,37 @@ function getEndpointUrl() {
 let storage: ReturnType<typeof makeDefaultStorage> | undefined;
 let client: Client | undefined;
 
+// How long queries wait for the cache to be read from IndexedDB, at most, so
+// that a slow or stuck database can't hold them up for long.
+const HYDRATION_TIMEOUT_MS = 3000;
+
+let markHydrated: () => void = () => {};
+
+// graphcache doesn't hold queries back while it reads the stored cache, so
+// any sent before it has finished miss the cache and go to the network: the
+// first queries after a page load, which are the ones the cache is for.
+const hydrated = new Promise<void>((resolve) => {
+  markHydrated = resolve;
+});
+
+let hydratedOrTimedOut: Promise<void> | undefined;
+
 function getStorage() {
   storage ??= makeDefaultStorage({
     idbName: "graphcache-store", // Unique name for the database
     maxAge: 60, // Data expiration in minutes.
+    onCacheHydrated: () => markHydrated(),
   });
   return storage;
+}
+
+/** Resolves once the stored cache has been read, or the wait times out. */
+function waitForHydration() {
+  hydratedOrTimedOut ??= Promise.race([
+    hydrated,
+    new Promise<void>((resolve) => setTimeout(resolve, HYDRATION_TIMEOUT_MS)),
+  ]);
+  return hydratedOrTimedOut;
 }
 
 export async function clearCache() {
@@ -86,17 +111,25 @@ export function executeQuery<Data, Variables extends AnyVariables>(
   variables: Variables,
   signal: AbortSignal,
 ): Promise<OperationResult<Data, Variables>> {
+  const client = getClient();
+
   // TODO: Rewrite this to be a URQL exchange?
   return new Promise((resolve) => {
-    const { unsubscribe } = pipe(
-      getClient().query(query, variables),
-      subscribe((result) => {
-        resolve(result);
-      }),
-    );
+    let unsubscribe = () => {};
 
     signal.addEventListener("abort", () => {
       unsubscribe();
+    });
+
+    waitForHydration().then(() => {
+      if (signal.aborted) return;
+
+      ({ unsubscribe } = pipe(
+        client.query(query, variables),
+        subscribe((result) => {
+          resolve(result);
+        }),
+      ));
     });
   });
 }

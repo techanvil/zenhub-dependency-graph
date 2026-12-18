@@ -8,20 +8,80 @@ export const getWorkspaceQueryDocument = graphql(`
         nodes {
           id
           name
+          viewerPermission
           zenhubOrganization {
             id
             name
           }
-          activeSprint {
+        }
+      }
+    }
+  }
+`);
+
+// Workspaces are listed a page at a time, with counts that show whether
+// they're in use (most of an organization's workspaces may be old ones that
+// Zenhub made for each repository, with none of these). Their sprints are
+// left out, as asking for every workspace's sprints at once exceeds the API's
+// query complexity limit. Counts of issues and epics would say more, but the
+// API won't give them for more than one workspace in a query.
+export const getOrganizationWorkspacesQueryDocument = graphql(`
+  query GetOrganizationWorkspaces($zenhubOrganizationId: ID!, $after: String) {
+    node(id: $zenhubOrganizationId) {
+      id
+      ... on ZenhubOrganization {
+        workspaces(first: 100, after: $after) {
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
+          nodes {
             id
             name
-          }
-          sprints(filters: { state: { eq: OPEN } }) {
-            nodes {
-              id
-              name
+            sprints(first: 1) {
+              totalCount
+            }
+            releases(first: 1) {
+              totalCount
+            }
+            projects(first: 1) {
+              totalCount
+            }
+            relatedWorkspaces(first: 1) {
+              totalCount
             }
           }
+        }
+      }
+    }
+  }
+`);
+
+export const getRecentlyViewedWorkspacesQueryDocument = graphql(`
+  query GetRecentlyViewedWorkspaces($zenhubOrganizationId: ID!) {
+    recentlyViewedWorkspaces(
+      zenhubOrganizationId: $zenhubOrganizationId
+      first: 100
+    ) {
+      nodes {
+        id
+      }
+    }
+  }
+`);
+
+export const getWorkspaceSprintsQueryDocument = graphql(`
+  query GetWorkspaceSprints($workspaceId: ID!) {
+    workspace(id: $workspaceId) {
+      id
+      activeSprint {
+        id
+        name
+      }
+      sprints(filters: { state: { eq: OPEN } }) {
+        nodes {
+          id
+          name
         }
       }
     }
@@ -282,12 +342,6 @@ export const getAllOrganizationsQueryDocument = graphql(`
         nodes {
           id
           name
-          workspaces {
-            nodes {
-              id
-              name
-            }
-          }
         }
       }
     }
