@@ -133,16 +133,16 @@ export function applyEdgeToBaseline<T extends GraphNode>(
   );
 }
 
-export async function applyPendingDependencyOps({
+export async function applyPendingDependencyOps<T extends GraphNode>({
   baseline,
   current,
   ops,
 }: {
-  baseline: Graph;
-  current: Graph;
+  baseline: readonly T[];
+  current: readonly T[];
   ops: DependencyOp[];
 }): Promise<{
-  nextBaseline: Graph;
+  nextBaseline: readonly T[];
   appliedCount: number;
   totalCount: number;
 }> {

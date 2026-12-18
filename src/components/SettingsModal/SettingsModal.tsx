@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAtom } from "jotai";
 import {
   Box,
@@ -38,9 +38,11 @@ import {
   APIKeyAtom,
   appSettingsAtom,
   colorModePreferenceAtom,
+  type ColorModePreference,
 } from "../../store/atoms";
+import type { AppSettings } from "../../graph/types";
 
-function InfoTooltip({ label }) {
+function InfoTooltip({ label }: { label: ReactNode }) {
   return (
     <Tooltip label={label} placement="top" hasArrow>
       <Icon
@@ -74,7 +76,21 @@ function InfoTooltip({ label }) {
   );
 }
 
-function SettingRow({ htmlFor, label, description, tooltip, control }) {
+interface SettingRowProps {
+  htmlFor?: string;
+  label: ReactNode;
+  description?: ReactNode;
+  tooltip?: ReactNode;
+  control: ReactNode;
+}
+
+function SettingRow({
+  htmlFor,
+  label,
+  description,
+  tooltip,
+  control,
+}: SettingRowProps) {
   const hoverBg = useColorModeValue("blackAlpha.50", "whiteAlpha.100");
   return (
     <FormControl
@@ -112,6 +128,19 @@ function SettingRow({ htmlFor, label, description, tooltip, control }) {
   );
 }
 
+type BooleanSettingKey = {
+  [K in keyof AppSettings]: AppSettings[K] extends boolean ? K : never;
+}[keyof AppSettings];
+
+interface SwitchSettingProps {
+  label: ReactNode;
+  description?: ReactNode;
+  tooltip?: ReactNode;
+  settingKey: BooleanSettingKey;
+  settings: AppSettings;
+  onChange: (settings: Partial<AppSettings>) => void;
+}
+
 function SwitchSetting({
   label,
   description,
@@ -119,7 +148,7 @@ function SwitchSetting({
   settingKey,
   settings,
   onChange,
-}) {
+}: SwitchSettingProps) {
   const id = `switch-${settingKey}`;
   return (
     <SettingRow
@@ -138,7 +167,7 @@ function SwitchSetting({
   );
 }
 
-function SettingsCard({ children }) {
+function SettingsCard({ children }: { children: ReactNode }) {
   const cardBg = useColorModeValue("white", "whiteAlpha.50");
   return (
     <Box
@@ -153,7 +182,13 @@ function SettingsCard({ children }) {
   );
 }
 
-function SectionHeading({ children, first }) {
+function SectionHeading({
+  children,
+  first,
+}: {
+  children: ReactNode;
+  first?: boolean;
+}) {
   return (
     <Heading
       size="xs"
@@ -168,7 +203,18 @@ function SectionHeading({ children, first }) {
   );
 }
 
-export default function SettingsModal({ isOpen, onClose }) {
+interface SettingsState {
+  APIKey: string;
+  appSettings: AppSettings;
+}
+
+export default function SettingsModal({
+  isOpen,
+  onClose,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+}) {
   const [APIKey, saveAPIKey] = useAtom(APIKeyAtom);
   const [appSettings, saveAppSettings] = useAtom(appSettingsAtom);
   const [colorModePreference, setColorModePreference] = useAtom(
@@ -184,7 +230,7 @@ export default function SettingsModal({ isOpen, onClose }) {
     [appSettings],
   );
 
-  const [settingsState, setSettingsState] = useState({
+  const [settingsState, setSettingsState] = useState<SettingsState>({
     APIKey: "",
     appSettings: appSettingsWithDefaults,
   });
@@ -196,14 +242,14 @@ export default function SettingsModal({ isOpen, onClose }) {
     });
   }, [APIKey, appSettings, appSettingsWithDefaults]);
 
-  const updateSettings = (newSettings) => {
+  const updateSettings = (newSettings: Partial<SettingsState>) => {
     setSettingsState({
       ...settingsState,
       ...newSettings,
     });
   };
 
-  const updateAppSettings = (newAppSettings) => {
+  const updateAppSettings = (newAppSettings: Partial<AppSettings>) => {
     setSettingsState({
       ...settingsState,
       appSettings: {
@@ -279,7 +325,9 @@ export default function SettingsModal({ isOpen, onClose }) {
                     control={
                       <RadioGroup
                         value={colorModePreference}
-                        onChange={setColorModePreference}
+                        onChange={(value) =>
+                          setColorModePreference(value as ColorModePreference)
+                        }
                       >
                         <HStack spacing="4">
                           <Radio value="light">Light</Radio>

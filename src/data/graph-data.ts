@@ -637,14 +637,15 @@ export async function getGraphData(
         zenhubIssueId,
         repositoryGhId,
         title,
-        body,
+        body: body ?? undefined,
         htmlUrl,
         isNonEpicIssue,
         assignees: assignees.map(({ login }) => login),
         parentIds: blockingIssues.nodes.map(({ number }) => `${number}`),
         pipelineName: state === "CLOSED" ? "Closed" : pipelineName,
         estimate: estimate?.value,
-        sprints: sprints.nodes.map(({ name }) => name),
+        // Sprint names are nullable in the schema, though always set in practice.
+        sprints: sprints.nodes.flatMap(({ name }) => (name ? [name] : [])),
         isChosenSprint: sprints.nodes.some(({ name }) => name === sprintName),
       };
     })

@@ -4,8 +4,9 @@ import { Box } from "@chakra-ui/react";
 import { activePaneAtom, PANES } from "./store/atoms";
 import { displayedGraphDataAtom } from "./store/displayed-graph";
 import { Legend } from "./components/Legend";
+import type { AppPanel } from "./app-types";
 
-export default function Panel({ panel }) {
+export default function Panel({ panel }: { panel?: AppPanel }) {
   const activePane = useAtomValue(activePaneAtom);
 
   // if (activePane === PANES.NONE) {
@@ -28,7 +29,7 @@ export default function Panel({ panel }) {
   );
 }
 
-function ExternalPanel({ panel: { PanelComponent } }) {
+function ExternalPanel({ panel: { PanelComponent } }: { panel: AppPanel }) {
   const currentGraphData = useAtomValue(displayedGraphDataAtom);
   const activePane = useAtomValue(activePaneAtom);
 

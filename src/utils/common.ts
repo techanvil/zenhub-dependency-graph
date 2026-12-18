@@ -1,26 +1,26 @@
 /**
  * Check if a variable is set
  *
- * @param {any} variable The variable to check
+ * @param variable The variable to check
  *
- * @return {boolean} If the variable is set
+ * @return If the variable is set
  */
-export const isSet = (variable) => {
+export const isSet = (variable: unknown): boolean => {
   return variable !== undefined && variable !== null && variable !== false;
 };
 
 /**
  * Check if a variable is empty
  *
- * @param {any} variable The variable to check
+ * @param variable The variable to check
  *
- * @return {boolean} If the variable is empty
+ * @return If the variable is empty
  */
-export const isEmpty = (variable) => {
-  return !isSet(variable) || variable?.length === 0;
+export const isEmpty = (variable: unknown): boolean => {
+  return !isSet(variable) || (variable as { length?: number })?.length === 0;
 };
 
-export function shallowEqual(obj1, obj2) {
+export function shallowEqual(obj1: unknown, obj2: unknown): boolean {
   // Check if both objects are strictly equal
   if (obj1 === obj2) {
     return true;
@@ -46,8 +46,10 @@ export function shallowEqual(obj1, obj2) {
   }
 
   // Check if all keys and their values are shallow equal
-  for (let key of keys1) {
-    if (!keys2.includes(key) || obj1[key] !== obj2[key]) {
+  const record1 = obj1 as Record<string, unknown>;
+  const record2 = obj2 as Record<string, unknown>;
+  for (const key of keys1) {
+    if (!keys2.includes(key) || record1[key] !== record2[key]) {
       return false;
     }
   }
@@ -56,7 +58,7 @@ export function shallowEqual(obj1, obj2) {
   return true;
 }
 
-export function deepEquals(obj1, obj2) {
+export function deepEquals(obj1: unknown, obj2: unknown): boolean {
   // Check if both arguments are objects
   if (
     typeof obj1 !== "object" ||
@@ -83,7 +85,12 @@ export function deepEquals(obj1, obj2) {
     }
 
     // Recursively check deep equality for nested objects
-    if (!deepEquals(obj1[key], obj2[key])) {
+    if (
+      !deepEquals(
+        (obj1 as Record<string, unknown>)[key],
+        (obj2 as Record<string, unknown>)[key],
+      )
+    ) {
       return false;
     }
   }

@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SelectInstance } from "chakra-react-select";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   AlertDialog,
@@ -62,6 +63,7 @@ import {
   hiddenIssuesAtom,
   nonEpicIssuesAtom,
   PANES,
+  type Pane,
   selfContainedIssuesAtom,
   sprintAtom,
   workspaceAtom,
@@ -72,24 +74,50 @@ import {
   applyPendingDependencyOps,
   computePendingDependencyOps,
 } from "../../data/dependency-changes";
+import type { AppAuthentication, AppPanel } from "../../app-types";
+import type { GraphData, GraphNodeData } from "../../graph/types";
 
-function pluralise(count, singular, plural) {
+interface Option<Value = string> {
+  label: string;
+  value: Value;
+}
+
+type Workspace = Awaited<ReturnType<typeof getWorkspaces>>[number];
+
+type WorkspaceOption = Option & Omit<Workspace, "id">;
+
+interface SprintOption extends Option {
+  name: string | null | undefined;
+}
+
+type EpicOption = Option<number>;
+
+function pluralise(count: number, singular: string, plural: string) {
   return count === 1 ? singular : plural;
 }
 
-function sortOptions({ label: a }, { label: b }) {
+function sortOptions(
+  { label: a }: { label: string },
+  { label: b }: { label: string },
+) {
   return a.localeCompare(b);
 }
 
-function entityToOption({ name, id }) {
-  return { label: name, value: id };
+function entityToOption({
+  name,
+  id,
+}: {
+  name: string | null | undefined;
+  id: string;
+}): Option {
+  return { label: name ?? "", value: id };
 }
 
-function getOpenIssueCount(issues) {
+function getOpenIssueCount(issues: readonly GraphNodeData[]) {
   return issues.filter(({ pipelineName }) => pipelineName !== "Closed").length;
 }
 
-function usePageTitle(title) {
+function usePageTitle(title: string) {
   useEffect(() => {
     if (title) {
       document.title = title;
@@ -97,19 +125,31 @@ function usePageTitle(title) {
   }, [title]);
 }
 
+interface HeaderProps {
+  onAPIKeyModalOpen?: () => void;
+  authentication?: AppAuthentication;
+  panel?: AppPanel;
+}
+
 export default function Header({
   onAPIKeyModalOpen = () => {},
   authentication,
   panel,
-}) {
-  const [organizationOptions, setOrganizationOptions] = useState([]);
-  const [chosenOrganization, setChosenOrganization] = useState(false);
-  const [chosenWorkspace, setChosenWorkspace] = useState(false);
-  const [workspaceOptions, setWorkspaceOptions] = useState(false);
-  const [epicOptions, setEpicOptions] = useState([]);
-  const [chosenEpic, setChosenEpic] = useState(false);
-  const [sprintOptions, setSprintOptions] = useState([]);
-  const [chosenSprint, setChosenSprint] = useState(false);
+}: HeaderProps) {
+  const [organizationOptions, setOrganizationOptions] = useState<Option[]>([]);
+  const [chosenOrganization, setChosenOrganization] = useState<Option | null>(
+    null,
+  );
+  const [chosenWorkspace, setChosenWorkspace] =
+    useState<WorkspaceOption | null>(null);
+  // `false` until loaded, for no default options.
+  const [workspaceOptions, setWorkspaceOptions] = useState<
+    WorkspaceOption[] | false
+  >(false);
+  const [epicOptions, setEpicOptions] = useState<EpicOption[]>([]);
+  const [chosenEpic, setChosenEpic] = useState<EpicOption | null>(null);
+  const [sprintOptions, setSprintOptions] = useState<SprintOption[]>([]);
+  const [chosenSprint, setChosenSprint] = useState<SprintOption | null>(null);
 
   const nonEpicIssues = useAtomValue(nonEpicIssuesAtom);
   const selfContainedIssues = useAtomValue(selfContainedIssuesAtom);
@@ -137,14 +177,14 @@ export default function Header({
     onOpen: onResetLayoutOpen,
     onClose: onResetLayoutClose,
   } = useDisclosure();
-  const resetLayoutCancelRef = useRef();
+  const resetLayoutCancelRef = useRef<HTMLButtonElement>(null);
 
   const {
     isOpen: isFlushCacheOpen,
     onOpen: onFlushCacheOpen,
     onClose: onFlushCacheClose,
   } = useDisclosure();
-  const flushCacheCancelRef = useRef();
+  const flushCacheCancelRef = useRef<HTMLButtonElement>(null);
 
   const {
     isOpen: isFindIssueOpen,
@@ -152,7 +192,7 @@ export default function Header({
     onClose: onFindIssueClose,
   } = useDisclosure();
 
-  const hasGraphData = currentGraphData?.length > 0;
+  const hasGraphData = !!currentGraphData?.length;
   const [focusedIssueId, setFocusedIssueId] = useAtom(focusedIssueIdAtom);
 
   // Ctrl-F opens the issue search in place of the browser's find, as the graph
@@ -163,7 +203,7 @@ export default function Header({
       return;
     }
 
-    function onKeyDown(e) {
+    function onKeyDown(e: KeyboardEvent) {
       if (
         (e.ctrlKey || e.metaKey) &&
         !e.altKey &&
@@ -204,20 +244,22 @@ export default function Header({
   );
 
   const setChosenWorkspaceAndSprint = useCallback(
-    (workspace) => {
+    (workspace: WorkspaceOption | null) => {
       setChosenWorkspace(workspace);
 
-      if (workspace === false) {
+      if (workspace === null) {
         setSprintOptions([]);
-        setChosenSprint(false);
+        setChosenSprint(null);
         return;
       }
 
-      const sprintOptions = workspace.sprints
+      const sprintOptions: SprintOption[] = workspace.sprints
         .map(({ name, id: value }) => ({
           name,
           label:
-            name === workspace.activeSprint?.name ? `${name} (current)` : name,
+            name === workspace.activeSprint?.name
+              ? `${name} (current)`
+              : (name ?? ""),
           value,
         }))
         .sort(sortOptions);
@@ -228,7 +270,7 @@ export default function Header({
       if (currentSprint) {
         setChosenSprint(currentSprint);
       } else {
-        setChosenSprint(false);
+        setChosenSprint(null);
       }
     },
     [sprint],
@@ -257,14 +299,18 @@ export default function Header({
   }, [workspace, APIKey]);
 
   const loadOptions = useCallback(
-    async function loadOptions(workspaceName, signal = null) {
+    async function loadOptions(
+      workspaceName: string,
+      // FIXME: Use a shared signal, remove this default value.
+      signal: AbortSignal = new AbortController().signal,
+    ): Promise<WorkspaceOption[]> {
       if (isEmpty(workspaceName) || workspaceName.length < 2) {
         return [];
       }
 
       const workspaces = await getWorkspaces(workspaceName, signal);
 
-      let options = workspaces
+      let options: WorkspaceOption[] = workspaces
         .map(
           ({
             name,
@@ -288,7 +334,7 @@ export default function Header({
       if (chosenOrganization) {
         options = options.filter(
           ({ zenhubOrganizationName }) =>
-            zenhubOrganizationName === chosenOrganization.label,
+            zenhubOrganizationName === chosenOrganization?.label,
         );
       }
 
@@ -338,7 +384,7 @@ export default function Header({
   useEffect(() => {
     if (
       isEmpty(APIKey) ||
-      isEmpty(chosenWorkspace) ||
+      !chosenWorkspace ||
       isEmpty(chosenWorkspace.zenhubOrganizationId)
     ) {
       return;
@@ -357,7 +403,7 @@ export default function Header({
           ? epics
           : epics.filter(({ closedAt }) => closedAt === null);
 
-        const options = visibleEpics
+        const options: EpicOption[] = visibleEpics
           .map(({ title: label, number: value }) => ({
             label,
             value,
@@ -403,7 +449,7 @@ export default function Header({
       }
     : {};
 
-  function setPane(pane) {
+  function setPane(pane: Pane) {
     const newPane = activePane === pane ? PANES.NONE : pane;
     setActivePane(newPane);
   }
@@ -442,14 +488,15 @@ export default function Header({
       });
     } catch (err) {
       // Stop on first failure; keep remaining changes pending.
-      if (err?.nextBaseline) {
-        setBaselineGraphData(err.nextBaseline);
+      const error = err as { message?: string; nextBaseline?: GraphData };
+      if (error?.nextBaseline) {
+        setBaselineGraphData(error.nextBaseline);
       }
 
       toast({
         title: "Failed to apply changes",
         description:
-          err?.message || "An error occurred while applying changes.",
+          error?.message || "An error occurred while applying changes.",
         status: "error",
         duration: 8000,
         isClosable: true,
@@ -483,11 +530,11 @@ export default function Header({
                       onChange={(organization) => {
                         setChosenOrganization(organization);
                         setWorkspaceOptions([]);
-                        setChosenWorkspaceAndSprint(false);
-                        saveWorkspace(false);
+                        setChosenWorkspaceAndSprint(null);
+                        saveWorkspace("");
                         setEpicOptions([]);
-                        setChosenEpic(false);
-                        saveEpic(false);
+                        setChosenEpic(null);
+                        saveEpic("");
                       }}
                     />
                   </Box>
@@ -502,8 +549,9 @@ export default function Header({
                       defaultOptions={workspaceOptions}
                       value={chosenWorkspace}
                       onChange={(workspace) => {
+                        if (!workspace) return;
                         setChosenWorkspaceAndSprint(workspace);
-                        saveWorkspace(workspace.name);
+                        saveWorkspace(workspace.name ?? "");
                       }}
                       {...extraWorkspaceProps}
                     />
@@ -516,7 +564,8 @@ export default function Header({
                       value={chosenSprint}
                       onChange={(chosenSprint) => {
                         console.log({ chosenSprint });
-                        saveSprint(chosenSprint.name);
+                        if (!chosenSprint) return;
+                        saveSprint(chosenSprint.name ?? "");
                       }}
                     />
                   </Box>
@@ -534,7 +583,7 @@ export default function Header({
               >
                 <VStack spacing="0">
                   {!appSettings.showNonEpicIssues &&
-                    nonEpicIssues?.length > 0 && (
+                    !!nonEpicIssues?.length && (
                       <Text color="tomato" fontSize="small">
                         <b>{nonEpicIssues.length}</b> non-epic{" "}
                         {pluralise(nonEpicIssues.length, "issue", "issues")}{" "}
@@ -542,7 +591,7 @@ export default function Header({
                       </Text>
                     )}
                   {!appSettings.showSelfContainedIssues &&
-                    selfContainedIssues?.length > 0 && (
+                    !!selfContainedIssues?.length && (
                       <Text color="tomato" fontSize="small">
                         <b>{selfContainedIssues.length}</b> self-contained{" "}
                         {pluralise(
@@ -554,7 +603,7 @@ export default function Header({
                         open)
                       </Text>
                     )}
-                  {hiddenIssues?.length > 0 && (
+                  {!!hiddenIssues?.length && (
                     <Text color="tomato" fontSize="small">
                       <b>{hiddenIssues.length}</b>{" "}
                       {pluralise(hiddenIssues.length, "issue", "issues")} hidden
@@ -570,7 +619,7 @@ export default function Header({
                   onClear={() => setFocusedIssueId(null)}
                 />
               )}
-              <WrapItem spacing="3">
+              <WrapItem>
                 {/* <Button colorScheme="blue" mr={3} onClick={onAPIKeyModalOpen}>
                   Settings
                 </Button> */}
@@ -627,7 +676,7 @@ export default function Header({
                     )}
                     <MenuItem
                       onClick={() =>
-                        downloadSVG(chosenEpic.label, {
+                        downloadSVG(chosenEpic?.label ?? "", {
                           includeBackground:
                             appSettings.includeBackgroundWhenExporting,
                         })
@@ -727,14 +776,18 @@ export default function Header({
   );
 }
 
-function AuthenticationMenuItem({ authentication }) {
+function AuthenticationMenuItem({
+  authentication,
+}: {
+  authentication?: AppAuthentication;
+}) {
   if (!authentication) {
     return null;
   }
 
   if (authentication.session) {
     return (
-      <MenuItem onClick={authentication.signOut}>
+      <MenuItem onClick={() => authentication.signOut()}>
         <img
           style={{
             width: "2em",
@@ -742,8 +795,8 @@ function AuthenticationMenuItem({ authentication }) {
             marginRight: "0.5em",
             borderRadius: "50%",
           }}
-          src={authentication.session.user.image}
-          alt={authentication.session.user.name}
+          src={authentication.session.user?.image ?? undefined}
+          alt={authentication.session.user?.name ?? undefined}
         />
         {authentication.signOutLabel || "Sign out"}
       </MenuItem>
@@ -757,7 +810,13 @@ function AuthenticationMenuItem({ authentication }) {
   );
 }
 
-function FoundIssueTag({ issueId, onClear }) {
+function FoundIssueTag({
+  issueId,
+  onClear,
+}: {
+  issueId: string;
+  onClear: () => void;
+}) {
   const currentGraphData = useAtomValue(currentGraphDataAtom);
   const issue = currentGraphData?.find(({ id }) => id === issueId);
   const label = issue ? `${issue.id} ${issue.title}` : issueId;
@@ -772,10 +831,16 @@ function FoundIssueTag({ issueId, onClear }) {
   );
 }
 
-function FindIssueModal({ isOpen, onClose }) {
+function FindIssueModal({
+  isOpen,
+  onClose,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+}) {
   const currentGraphData = useAtomValue(currentGraphDataAtom);
   const [focusedIssueId, setFocusedIssueId] = useAtom(focusedIssueIdAtom);
-  const selectRef = useRef();
+  const selectRef = useRef<SelectInstance<Option, false>>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const options = useMemo(
@@ -825,21 +890,29 @@ function FindIssueModal({ isOpen, onClose }) {
   );
 }
 
-function parseIssueNumber(input) {
+function parseIssueNumber(input: string) {
   const trimmed = input.trim().replace(/^#/, "");
   return /^\d+$/.test(trimmed) ? parseInt(trimmed, 10) : null;
 }
 
-function SelectEpicControl({ epicOptions, chosenEpic, setChosenEpic }) {
+function SelectEpicControl({
+  epicOptions,
+  chosenEpic,
+  setChosenEpic,
+}: {
+  epicOptions: EpicOption[];
+  chosenEpic: EpicOption | null;
+  setChosenEpic: (epic: EpicOption) => void;
+}) {
   const saveEpic = useSetAtom(epicAtom);
 
-  function selectEpic(epicNumber) {
+  function selectEpic(epicNumber: number) {
     // Clear the coordinate overrides from the query string when changing epics,
     // so the coords for the new epic can be loaded from localStorage.
     // TODO, a big refactor is needed to handle params and state better.
-    const url = new URL(window.location);
+    const url = new URL(window.location.href);
     url.searchParams.delete("coordinateOverrides");
-    window.history.pushState({}, undefined, url);
+    window.history.pushState({}, "", url);
 
     saveEpic(epicNumber);
   }
@@ -860,12 +933,14 @@ function SelectEpicControl({ epicOptions, chosenEpic, setChosenEpic }) {
           }}
           formatCreateLabel={(input) => `Use issue #${parseIssueNumber(input)}`}
           onCreateOption={(input) => {
-            const issueNumber = parseIssueNumber(input);
+            // Only called for inputs `isValidNewOption` accepts, which parse.
+            const issueNumber = parseIssueNumber(input)!;
             // Show the number until the issue title has been fetched.
             setChosenEpic({ label: `#${issueNumber}`, value: issueNumber });
             selectEpic(issueNumber);
           }}
           onChange={(chosenEpic) => {
+            if (!chosenEpic) return;
             selectEpic(chosenEpic.value);
           }}
         />
