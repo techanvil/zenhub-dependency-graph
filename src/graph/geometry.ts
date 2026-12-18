@@ -141,7 +141,9 @@ export function getGraphDimensions(appSettings: {
   };
 }
 
-export function getCombinedSprints(sprints: string[] | undefined | null) {
+export function getCombinedSprints(
+  sprints: readonly string[] | undefined | null,
+) {
   if (!sprints || sprints.length === 0) {
     return "";
   }

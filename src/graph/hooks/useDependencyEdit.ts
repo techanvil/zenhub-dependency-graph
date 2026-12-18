@@ -1,11 +1,11 @@
 import { useCallback, useRef, useState } from "react";
 import { pointer } from "d3";
 
-import { cloneGraphData } from "../../utils/clone-graph-data";
 import { isAncestorOfNode } from "../filters";
+import { addDependency, removeDependency } from "../graph-edits";
 import { DEPENDENCY_HANDLE_RADIUS } from "../GraphNode";
 import type { GraphLayout } from "../layout";
-import type { GraphNodeData, Point } from "../types";
+import type { GraphData, GraphNodeData, Point } from "../types";
 
 export interface EdgeRef {
   sourceId: string;
@@ -39,12 +39,12 @@ interface UseDependencyEditOptions {
   viewportRef: React.RefObject<SVGGElement>;
   /** The layout as displayed. */
   layoutRef: React.MutableRefObject<GraphLayout>;
-  graphDataRef: React.MutableRefObject<GraphNodeData[]>;
+  graphDataRef: React.MutableRefObject<GraphData>;
   isBusy: () => boolean;
   /** Whether dependencies implied by longer paths are left out of the graph. */
   hideAncestorDependencies: boolean;
   /** Called with the edited graph data, before it's applied. */
-  onEdit: (graphData: GraphNodeData[]) => void;
+  onEdit: (graphData: GraphData) => void;
 }
 
 // Elements making up the hovered edge's editing UI. Moving between them
@@ -60,7 +60,7 @@ const EDGE_UI_SELECTOR =
 function isImpliedEdge(
   sourceId: string,
   target: GraphNodeData,
-  data: GraphNodeData[],
+  data: GraphData,
 ) {
   return target.parentIds.some(
     (parentId) =>
@@ -68,7 +68,7 @@ function isImpliedEdge(
   );
 }
 
-function canAddEdge(sourceId: string, targetId: string, data: GraphNodeData[]) {
+function canAddEdge(sourceId: string, targetId: string, data: GraphData) {
   if (!sourceId || !targetId || sourceId === targetId) return false;
 
   const target = data.find(({ id }) => id === targetId);
@@ -135,10 +135,11 @@ export function useDependencyEdit({
   optionsRef.current = { onEdit, isBusy, hideAncestorDependencies };
 
   const applyEdit = useCallback(
-    (edit: (data: GraphNodeData[]) => boolean) => {
-      const updated = cloneGraphData(graphDataRef.current);
+    // The edit returns the edited graph, or null if there's no edit to make.
+    (edit: (data: GraphData) => GraphData | null) => {
+      const updated = edit(graphDataRef.current);
 
-      if (!edit(updated)) {
+      if (!updated || updated === graphDataRef.current) {
         return;
       }
 
@@ -233,11 +234,9 @@ export function useDependencyEdit({
           if (!ctrlKey || !targetId) return;
 
           applyEdit((data) => {
-            if (!canAddEdge(sourceId, targetId, data)) return false;
+            if (!canAddEdge(sourceId, targetId, data)) return null;
 
-            const target = data.find(({ id }) => id === targetId)!;
-            target.parentIds = [...new Set([...target.parentIds, sourceId])];
-            return true;
+            return addDependency(data, sourceId, targetId);
           });
         },
       );
@@ -266,15 +265,17 @@ export function useDependencyEdit({
 
           applyEdit((data) => {
             const { hideAncestorDependencies } = optionsRef.current;
-            const oldTarget = data.find(({ id }) => id === oldTargetId);
-            const newTarget = data.find(({ id }) => id === newTargetId);
-            if (!oldTarget || !newTarget) return false;
+            if (
+              !data.some(({ id }) => id === oldTargetId) ||
+              !data.some(({ id }) => id === newTargetId)
+            ) {
+              return null;
+            }
 
             // Checked against the graph without the old edge, which may be
             // what implies an edge to the new target.
-            oldTarget.parentIds = oldTarget.parentIds.filter(
-              (id) => id !== sourceId,
-            );
+            const withoutOld = removeDependency(data, sourceId, oldTargetId);
+            const newTarget = withoutOld.find(({ id }) => id === newTargetId)!;
 
             // With ancestor dependencies hidden, the new target may already
             // depend on the source without showing it. Removing the old edge
@@ -283,13 +284,14 @@ export function useDependencyEdit({
               hideAncestorDependencies &&
               newTarget.parentIds.includes(sourceId)
             ) {
-              return !isImpliedEdge(sourceId, newTarget, data);
+              return isImpliedEdge(sourceId, newTarget, withoutOld)
+                ? null
+                : withoutOld;
             }
 
-            if (!canAddEdge(sourceId, newTargetId, data)) return false;
+            if (!canAddEdge(sourceId, newTargetId, withoutOld)) return null;
 
-            newTarget.parentIds = [...newTarget.parentIds, sourceId];
-            return true;
+            return addDependency(withoutOld, sourceId, newTargetId);
           });
         },
       );
@@ -308,11 +310,9 @@ export function useDependencyEdit({
       hideEdgeUi();
 
       applyEdit((data) => {
-        const target = data.find(({ id }) => id === targetId);
-        if (!target) return false;
+        if (!data.some(({ id }) => id === targetId)) return null;
 
-        target.parentIds = target.parentIds.filter((id) => id !== sourceId);
-        return true;
+        return removeDependency(data, sourceId, targetId);
       });
     },
     [hoveredEdge, hideEdgeUi, applyEdit],

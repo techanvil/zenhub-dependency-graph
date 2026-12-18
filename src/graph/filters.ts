@@ -1,15 +1,19 @@
 /**
- * Graph filters. These mutate `graphData` in place (as they always have) and
- * return the issues they removed.
- *
- * TODO: Make these pure, as part of the data pipeline refactor.
+ * Graph filters. They don't change the graph they're given: each returns the
+ * filtered graph, keeping unchanged nodes by reference, and the issues it
+ * removed.
  */
 
 type FilterableNode = {
-  id: string;
-  parentIds: string[];
-  pipelineName?: string;
-  isNonEpicIssue?: boolean;
+  readonly id: string;
+  readonly parentIds: readonly string[];
+  readonly pipelineName?: string;
+  readonly isNonEpicIssue?: boolean;
+};
+
+export type FilterResult<T> = {
+  graphData: readonly T[];
+  removed: readonly T[];
 };
 
 export function edgeKey(sourceId: string, targetId: string) {
@@ -19,7 +23,7 @@ export function edgeKey(sourceId: string, targetId: string) {
 export function isAncestorOfNode(
   nodeId: string,
   ancestorId: string,
-  graphData: FilterableNode[],
+  graphData: readonly FilterableNode[],
 ): boolean {
   const node = graphData.find(({ id }) => id === nodeId);
 
@@ -38,98 +42,108 @@ export function isAncestorOfNode(
   });
 }
 
+/** The node with its parents replaced, or the node itself if they're unchanged. */
+function withParentIds<T extends FilterableNode>(
+  node: T,
+  parentIds: readonly string[],
+): T {
+  const unchanged =
+    parentIds.length === node.parentIds.length &&
+    parentIds.every((id, i) => id === node.parentIds[i]);
+
+  return unchanged ? node : { ...node, parentIds };
+}
+
 /**
  * Drops dependencies implied by a longer path, except those in `keep`, keyed
  * by `edgeKey`.
  */
 export function removeAncestors<T extends FilterableNode>(
-  graphData: T[] | undefined | null,
+  graphData: readonly T[],
   keep?: ReadonlySet<string>,
-) {
-  graphData?.forEach((node) => {
+): readonly T[] {
+  return graphData.map((node) => {
     const { parentIds } = node;
 
     if (!(parentIds && parentIds.length > 1)) {
-      return;
+      return node;
     }
 
-    const ancestorParentIds: string[] = [];
+    const ancestorParentIds = new Set<string>();
 
     parentIds.forEach((parentId) => {
       parentIds.forEach((otherParentId) => {
         if (isAncestorOfNode(parentId, otherParentId, graphData)) {
-          ancestorParentIds.push(otherParentId);
+          ancestorParentIds.add(otherParentId);
         }
       });
     });
 
-    node.parentIds = node.parentIds.filter(
-      (parentId) =>
-        !ancestorParentIds.includes(parentId) ||
-        !!keep?.has(edgeKey(parentId, node.id)),
+    return withParentIds(
+      node,
+      parentIds.filter(
+        (parentId) =>
+          !ancestorParentIds.has(parentId) ||
+          !!keep?.has(edgeKey(parentId, node.id)),
+      ),
     );
   });
 }
 
-export function removeNonEpicIssues<T extends FilterableNode>(graphData: T[]) {
-  const nonEpicIssues = graphData?.filter((node) => node.isNonEpicIssue);
+/** Removes the given issues, and the dependencies on them. */
+function removeIssues<T extends FilterableNode>(
+  graphData: readonly T[],
+  isRemoved: (node: T) => boolean,
+): FilterResult<T> {
+  const removed = graphData.filter(isRemoved);
 
-  graphData?.forEach((node) => {
-    const { parentIds } = node;
+  if (!removed.length) {
+    return { graphData, removed };
+  }
 
-    if (!parentIds?.length) {
-      return;
-    }
+  const removedIds = new Set(removed.map(({ id }) => id));
 
-    node.parentIds = node.parentIds.filter(
-      (parentId) =>
-        !nonEpicIssues.some((nonEpicIssue) => nonEpicIssue.id === parentId),
-    );
-  });
+  return {
+    graphData: graphData
+      .filter(({ id }) => !removedIds.has(id))
+      .map((node) =>
+        withParentIds(
+          node,
+          node.parentIds.filter((parentId) => !removedIds.has(parentId)),
+        ),
+      ),
+    removed,
+  };
+}
 
-  // remove nonEpicIssues from graphData, mutating it:
-  nonEpicIssues?.forEach((nonEpicIssue) => {
-    const index = graphData.findIndex((node) => node.id === nonEpicIssue.id);
-
-    if (index > -1) {
-      graphData.splice(index, 1);
-    }
-  });
-
-  return nonEpicIssues;
+export function removeNonEpicIssues<T extends FilterableNode>(
+  graphData: readonly T[],
+): FilterResult<T> {
+  return removeIssues(graphData, (node) => !!node.isNonEpicIssue);
 }
 
 // Remove issues which have no parents and aren't the parent for any issues.
 export function removeSelfContainedIssues<T extends FilterableNode>(
-  graphData: T[],
-) {
-  const selfContainedIssues = graphData?.filter((node) => {
-    if (node.parentIds?.length) {
-      return false;
-    }
+  graphData: readonly T[],
+): FilterResult<T> {
+  const parentIds = new Set(graphData.flatMap((node) => node.parentIds));
 
-    return !graphData?.some((otherNode) =>
-      otherNode.parentIds?.includes(node.id),
-    );
-  });
+  // No dependencies are on these issues, so none need removing.
+  const removed = graphData.filter(
+    (node) => !node.parentIds.length && !parentIds.has(node.id),
+  );
 
-  // remove selfContainedIssues from graphData, mutating it:
-  selfContainedIssues?.forEach((selfContainedIssue) => {
-    const index = graphData.findIndex(
-      (node) => node.id === selfContainedIssue.id,
-    );
-
-    if (index > -1) {
-      graphData.splice(index, 1);
-    }
-  });
-
-  return selfContainedIssues;
+  return {
+    graphData: removed.length
+      ? graphData.filter((node) => !removed.includes(node))
+      : graphData,
+    removed,
+  };
 }
 
 function findNonPipelineParents<T extends FilterableNode>(
   node: T,
-  graphData: T[],
+  graphData: readonly T[],
   pipelineName: string,
 ): T[] {
   const nonPipelineParents: T[] = [];
@@ -153,46 +167,54 @@ function findNonPipelineParents<T extends FilterableNode>(
   return nonPipelineParents;
 }
 
+/**
+ * Removes the pipeline's issues, making the issues they blocked depend on
+ * those that blocked them instead.
+ */
 export function removePipelineIssues<T extends FilterableNode>(
-  graphData: T[],
+  graphData: readonly T[],
   pipelineName: string,
-) {
-  const pipelineIssues = graphData?.filter(
+): FilterResult<T> {
+  const removed = graphData.filter(
     (node) => node.pipelineName === pipelineName,
   );
 
-  const fullGraphData = [...graphData];
+  if (!removed.length) {
+    return { graphData, removed };
+  }
 
-  // remove pipelineIssues from graphData, mutating it:
-  pipelineIssues?.forEach((pipelineIssue) => {
-    const index = graphData.findIndex((node) => node.id === pipelineIssue.id);
+  const removedIds = new Set(removed.map(({ id }) => id));
 
-    if (index > -1) {
-      graphData.splice(index, 1);
-    }
-  });
+  return {
+    graphData: graphData
+      .filter(({ id }) => !removedIds.has(id))
+      .map((node) => {
+        if (!node.parentIds.some((parentId) => removedIds.has(parentId))) {
+          return node;
+        }
 
-  pipelineIssues?.forEach((pipelineIssue) => {
-    graphData?.forEach((node) => {
-      if (node.parentIds?.includes(pipelineIssue.id)) {
-        node.parentIds = node.parentIds.filter(
-          (parentId) => parentId !== pipelineIssue.id,
+        // Bridged parents go after the issue's own, in the order the removed
+        // issues come in the graph, as they always have.
+        const parentIds = node.parentIds.filter(
+          (parentId) => !removedIds.has(parentId),
         );
 
-        const nonPipelineParents = findNonPipelineParents(
-          pipelineIssue,
-          fullGraphData,
-          pipelineName,
-        );
-
-        nonPipelineParents.forEach((openParent) => {
-          if (!node.parentIds.includes(openParent.id)) {
-            node.parentIds.push(openParent.id);
+        removed.forEach((removedNode) => {
+          if (!node.parentIds.includes(removedNode.id)) {
+            return;
           }
-        });
-      }
-    });
-  });
 
-  return pipelineIssues;
+          findNonPipelineParents(removedNode, graphData, pipelineName).forEach(
+            ({ id }) => {
+              if (!parentIds.includes(id)) {
+                parentIds.push(id);
+              }
+            },
+          );
+        });
+
+        return { ...node, parentIds };
+      }),
+    removed,
+  };
 }

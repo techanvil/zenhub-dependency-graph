@@ -5,6 +5,7 @@ import { getGraphDimensions, roundToGrid } from "./geometry";
 import type {
   AppSettings,
   CoordinateOverrides,
+  GraphData,
   GraphDimensions,
   GraphNodeData,
   Point,
@@ -89,7 +90,7 @@ function getOverlapOpacities(nodes: LayoutNode[]) {
  * user-chosen positions. This is pure: it doesn't touch `graphData`.
  */
 export function computeLayout(
-  graphData: GraphNodeData[],
+  graphData: GraphData,
   appSettings: Pick<
     AppSettings,
     "snapToGrid" | "showIssueDetails" | "showIssueSprints"

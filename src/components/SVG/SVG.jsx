@@ -21,15 +21,10 @@ import {
 /**
  * Internal dependencies
  */
-import {
-  isAncestorOfNode,
-  removeNonEpicIssues,
-  removeSelfContainedIssues,
-  removePipelineIssues,
-} from "../../graph/filters";
 import Graph from "../../graph/Graph";
 import { getGraphData } from "../../data/graph-data";
 import { computePendingDependencyOps } from "../../data/dependency-changes";
+import { filterGraphData } from "../../data/filter-graph-data";
 import { isEmpty } from "../../utils/common";
 import {
   APIKeyAtom,
@@ -48,47 +43,6 @@ import {
 } from "../../store/atoms";
 import IssuePreviewPopup from "../IssuePreviewPopup/IssuePreviewPopup";
 import SelectionCountPill from "../SelectionCountPill/SelectionCountPill";
-import { cloneGraphData } from "../../utils/clone-graph-data";
-
-/**
- * Applies the display filters to freshly fetched graph data, which it leaves
- * untouched, returning the graph to show and the issues the filters removed.
- */
-function filterGraphData(
-  fetchedGraphData,
-  { showNonEpicIssues, showSelfContainedIssues },
-  pipelineHidden,
-  pendingEdges,
-) {
-  const graphData = cloneGraphData(fetchedGraphData);
-  const filtered = {};
-
-  if (!showNonEpicIssues) {
-    filtered.nonEpicIssues = removeNonEpicIssues(graphData);
-  }
-
-  if (!showSelfContainedIssues) {
-    filtered.selfContainedIssues = removeSelfContainedIssues(graphData);
-  }
-
-  filtered.hiddenIssues = [];
-  Object.keys(pipelineHidden).forEach((pipelineName) => {
-    filtered.hiddenIssues.push(
-      ...removePipelineIssues(graphData, pipelineName),
-    );
-  });
-
-  // Both keep every dependency: hiding ancestor dependencies is only done for
-  // display (see `displayedGraphDataAtom`), so pending changes are only edits.
-  filtered.baseline = cloneGraphData(graphData);
-
-  filtered.current = cloneGraphData(graphData);
-  filtered.droppedEdits = pendingEdges
-    ? replayPendingEdges(filtered.current, pendingEdges)
-    : [];
-
-  return filtered;
-}
 
 function LoadingIndicator() {
   const bg = useColorModeValue("white", "gray.800");
@@ -132,52 +86,6 @@ function getPendingEdges() {
   const { creates, deletes } = computePendingDependencyOps(baseline, current);
 
   return creates.length || deletes.length ? { creates, deletes } : null;
-}
-
-/**
- * Makes unapplied edits again on a newly filtered graph. Returns those that
- * couldn't be, because they involve issues it no longer shows, or because
- * issues it now shows would make them form a cycle.
- */
-function replayPendingEdges(graphData, { creates, deletes }) {
-  const nodesById = new Map(graphData.map((node) => [node.id, node]));
-  const dropped = [];
-
-  // Deletes first, so that a create isn't dropped for a cycle they'd break.
-  deletes.forEach(({ sourceId, targetId }) => {
-    const target = nodesById.get(targetId);
-
-    if (!target || !nodesById.has(sourceId)) {
-      dropped.push({ kind: "delete", sourceId, targetId, reason: "hidden" });
-      return;
-    }
-
-    target.parentIds = target.parentIds.filter((id) => id !== sourceId);
-  });
-
-  creates.forEach(({ sourceId, targetId }) => {
-    const target = nodesById.get(targetId);
-
-    if (!target || !nodesById.has(sourceId)) {
-      dropped.push({ kind: "create", sourceId, targetId, reason: "hidden" });
-      return;
-    }
-
-    if (target.parentIds.includes(sourceId)) {
-      return;
-    }
-
-    // The edit was checked against the graph as it was filtered then, which
-    // may have hidden a path from the target back to the source.
-    if (isAncestorOfNode(sourceId, targetId, graphData)) {
-      dropped.push({ kind: "create", sourceId, targetId, reason: "cycle" });
-      return;
-    }
-
-    target.parentIds = [...target.parentIds, sourceId];
-  });
-
-  return dropped;
 }
 
 /**
