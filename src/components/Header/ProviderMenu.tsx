@@ -22,15 +22,25 @@ import { providerIdAtom, switchProviderAtom } from "../../store/atoms";
 
 const APP_NAME = "Issue Dependency Graph";
 
-/** Three issues, one blocking the other two. */
+/**
+ * Four issues: one blocking two, which both block the last. The favicon
+ * (public/favicon.svg) is the same, on a square.
+ */
 function GraphMark(props: IconProps) {
   return (
-    <Icon viewBox="0 0 24 24" boxSize="6" aria-hidden="true" {...props}>
-      <g fill="none" stroke="currentColor" strokeWidth="2">
-        <path d="M9 8.5 15 5.5M9 15.5l6 3" strokeLinecap="round" />
-        <rect x="2" y="9" width="7" height="6" rx="1.5" />
-        <rect x="15" y="2" width="7" height="6" rx="1.5" />
-        <rect x="15" y="16" width="7" height="6" rx="1.5" />
+    <Icon viewBox="0 0 64 64" boxSize="6" aria-hidden="true" {...props}>
+      <path
+        d="M32 15 13 28M32 15l19 13M13 36l19 13M51 36 32 49"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+      <g fill="currentColor">
+        <rect x="22" y="6" width="20" height="11" rx="3" />
+        <rect x="3" y="26.5" width="20" height="11" rx="3" />
+        <rect x="41" y="26.5" width="20" height="11" rx="3" />
+        <rect x="22" y="47" width="20" height="11" rx="3" />
       </g>
     </Icon>
   );
