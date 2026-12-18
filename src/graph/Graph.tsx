@@ -350,6 +350,7 @@ export default function Graph({ epic }: GraphProps) {
     layoutRef,
     graphDataRef,
     isBusy: () => lasso.isLassoingRef.current || isDraggingRef.current,
+    hideAncestorDependencies: !appSettings.showAncestorDependencies,
     onEdit: onDependencyEdit,
   });
 

@@ -41,6 +41,8 @@ interface UseDependencyEditOptions {
   layoutRef: React.MutableRefObject<GraphLayout>;
   graphDataRef: React.MutableRefObject<GraphNodeData[]>;
   isBusy: () => boolean;
+  /** Whether dependencies implied by longer paths are left out of the graph. */
+  hideAncestorDependencies: boolean;
   /** Called with the edited graph data, before it's applied. */
   onEdit: (graphData: GraphNodeData[]) => void;
 }
@@ -49,6 +51,22 @@ interface UseDependencyEditOptions {
 // keeps the UI open.
 const EDGE_UI_SELECTOR =
   ".zdg-line-hit, .zdg-dependency-edge-handle, .zdg-dependency-edge-delete, .zdg-arrow";
+
+/**
+ * Whether the edge from the source to the target is implied by a longer path,
+ * through another of the target's parents. Those are the edges left out with
+ * ancestor dependencies hidden (see `removeAncestors`).
+ */
+function isImpliedEdge(
+  sourceId: string,
+  target: GraphNodeData,
+  data: GraphNodeData[],
+) {
+  return target.parentIds.some(
+    (parentId) =>
+      parentId !== sourceId && isAncestorOfNode(parentId, sourceId, data),
+  );
+}
 
 function canAddEdge(sourceId: string, targetId: string, data: GraphNodeData[]) {
   if (!sourceId || !targetId || sourceId === targetId) return false;
@@ -106,14 +124,15 @@ export function useDependencyEdit({
   layoutRef,
   graphDataRef,
   isBusy,
+  hideAncestorDependencies,
   onEdit,
 }: UseDependencyEditOptions) {
   const [drag, setDrag] = useState<EditDrag | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<HoveredEdge | null>(null);
   const isEditDraggingRef = useRef(false);
 
-  const optionsRef = useRef({ onEdit, isBusy });
-  optionsRef.current = { onEdit, isBusy };
+  const optionsRef = useRef({ onEdit, isBusy, hideAncestorDependencies });
+  optionsRef.current = { onEdit, isBusy, hideAncestorDependencies };
 
   const applyEdit = useCallback(
     (edit: (data: GraphNodeData[]) => boolean) => {
@@ -246,18 +265,30 @@ export function useDependencyEdit({
           if (!newTargetId || newTargetId === oldTargetId) return;
 
           applyEdit((data) => {
-            if (!canAddEdge(sourceId, newTargetId, data)) return false;
-
+            const { hideAncestorDependencies } = optionsRef.current;
             const oldTarget = data.find(({ id }) => id === oldTargetId);
             const newTarget = data.find(({ id }) => id === newTargetId);
             if (!oldTarget || !newTarget) return false;
 
+            // Checked against the graph without the old edge, which may be
+            // what implies an edge to the new target.
             oldTarget.parentIds = oldTarget.parentIds.filter(
               (id) => id !== sourceId,
             );
-            newTarget.parentIds = [
-              ...new Set([...newTarget.parentIds, sourceId]),
-            ];
+
+            // With ancestor dependencies hidden, the new target may already
+            // depend on the source without showing it. Removing the old edge
+            // is the whole edit, if that makes the existing edge show.
+            if (
+              hideAncestorDependencies &&
+              newTarget.parentIds.includes(sourceId)
+            ) {
+              return !isImpliedEdge(sourceId, newTarget, data);
+            }
+
+            if (!canAddEdge(sourceId, newTargetId, data)) return false;
+
+            newTarget.parentIds = [...newTarget.parentIds, sourceId];
             return true;
           });
         },

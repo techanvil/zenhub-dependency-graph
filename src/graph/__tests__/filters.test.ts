@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  edgeKey,
   isAncestorOfNode,
   removeAncestors,
   removeNonEpicIssues,
@@ -33,6 +34,12 @@ describe("removeAncestors", () => {
     const data = chain();
     removeAncestors(data);
     expect(data.find(({ id }) => id === "c")!.parentIds).toEqual(["b"]);
+  });
+
+  it("keeps the given dependencies", () => {
+    const data = chain();
+    removeAncestors(data, new Set([edgeKey("a", "c")]));
+    expect(data.find(({ id }) => id === "c")!.parentIds).toEqual(["b", "a"]);
   });
 });
 

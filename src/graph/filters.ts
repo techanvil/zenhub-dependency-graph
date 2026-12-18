@@ -12,6 +12,10 @@ type FilterableNode = {
   isNonEpicIssue?: boolean;
 };
 
+export function edgeKey(sourceId: string, targetId: string) {
+  return `${sourceId}->${targetId}`;
+}
+
 export function isAncestorOfNode(
   nodeId: string,
   ancestorId: string,
@@ -34,8 +38,13 @@ export function isAncestorOfNode(
   });
 }
 
+/**
+ * Drops dependencies implied by a longer path, except those in `keep`, keyed
+ * by `edgeKey`.
+ */
 export function removeAncestors<T extends FilterableNode>(
   graphData: T[] | undefined | null,
+  keep?: ReadonlySet<string>,
 ) {
   graphData?.forEach((node) => {
     const { parentIds } = node;
@@ -55,7 +64,9 @@ export function removeAncestors<T extends FilterableNode>(
     });
 
     node.parentIds = node.parentIds.filter(
-      (parentId) => !ancestorParentIds.includes(parentId),
+      (parentId) =>
+        !ancestorParentIds.includes(parentId) ||
+        !!keep?.has(edgeKey(parentId, node.id)),
     );
   });
 }
