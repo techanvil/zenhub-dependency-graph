@@ -37,6 +37,8 @@ import { useZoom } from "./hooks/useZoom";
 import { useCtrlKey } from "./hooks/useModifierKeys";
 import { getSelectionRect, useLasso, type Rect } from "./hooks/useLasso";
 import { useNodeDrag, type NodeDrag } from "./hooks/useNodeDrag";
+import { useDependencyEdit } from "./hooks/useDependencyEdit";
+import { EditOverlay, EditUnderlay } from "./DependencyEditLayers";
 import type {
   AppSettings,
   CoordinateOverrides,
@@ -195,12 +197,14 @@ export default function Graph() {
     coordinateOverridesAtom,
   ) as CoordinateOverrides;
   const saveCoordinateOverrides = useSetAtom(coordinateOverridesAtom);
+  const setCurrentGraphData = useSetAtom(currentGraphDataAtom);
   const setSelectedIssueCount = useSetAtom(selectedIssueCountAtom);
   const focusedIssueId = useAtomValue(focusedIssueIdAtom) as string | null;
   const popupState = useAtomValue(issuePreviewPopupAtom);
 
   const {
     highlightRelatedIssues,
+    showAncestorDependencies,
     showGrid,
     showIssueDetails,
     showIssueEstimates,
@@ -209,18 +213,25 @@ export default function Graph() {
     snapToGrid,
   } = appSettings;
 
+  // Positions taken when a dependency is edited, so that the edit doesn't
+  // re-run the layout and move everything. Saved positions take precedence.
+  const [pinnedPositions, setPinnedPositions] = useState<CoordinateOverrides>(
+    {},
+  );
+
   const layout = useMemo(
     () =>
       computeLayout(
         graphData,
         { snapToGrid, showIssueDetails, showIssueSprints },
-        coordinateOverrides || {},
+        { ...pinnedPositions, ...coordinateOverrides },
       ),
     [
       graphData,
       snapToGrid,
       showIssueDetails,
       showIssueSprints,
+      pinnedPositions,
       coordinateOverrides,
     ],
   );
@@ -294,8 +305,46 @@ export default function Graph() {
 
   useEffect(() => () => setSelectedIssueCount(0), [setSelectedIssueCount]);
 
+  // --- Dependency editing ---
+
+  const graphDataRef = useRef(graphData);
+  graphDataRef.current = graphData;
+
+  const onDependencyEdit = useCallback(
+    (updated: GraphNodeData[]) => {
+      const positions: CoordinateOverrides = {};
+      layoutRef.current.nodes.forEach(({ id, x, y }) => {
+        positions[id] = { x, y };
+      });
+
+      setPinnedPositions(positions);
+      setCurrentGraphData(updated);
+    },
+    [setCurrentGraphData],
+  );
+
+  const edit = useDependencyEdit({
+    svgRef: zoom.svgRef,
+    viewportRef,
+    layoutRef,
+    graphDataRef,
+    showAncestorDependencies: !!showAncestorDependencies,
+    isBusy: () => lasso.isLassoingRef.current || isDraggingRef.current,
+    onEdit: onDependencyEdit,
+  });
+
+  // Letting go of Ctrl leaves edit mode.
+  const { hideEdgeUi } = edit;
+  useEffect(() => {
+    if (!ctrlDown && !edit.drag) {
+      hideEdgeUi();
+    }
+  }, [ctrlDown, edit.drag, hideEdgeUi]);
+
   const isInteracting = () =>
-    lasso.isLassoingRef.current || isDraggingRef.current;
+    lasso.isLassoingRef.current ||
+    isDraggingRef.current ||
+    edit.isEditDraggingRef.current;
 
   // --- Hover and info icons ---
 
@@ -454,6 +503,12 @@ export default function Graph() {
       ? FADED_OPACITY
       : 1;
 
+  // The edge being retargeted is replaced by its preview.
+  const isHiddenForRetarget = (sourceId: string, targetId: string) =>
+    edit.drag?.kind === "retarget" &&
+    edit.drag.sourceId === sourceId &&
+    edit.drag.oldTargetId === targetId;
+
   const gridPatternId = "smallGrid";
 
   return (
@@ -467,6 +522,7 @@ export default function Graph() {
           display: "block",
           userSelect: "none",
         }}
+        className={ctrlDown ? "zdg-dependency-edit-mode" : undefined}
         onPointerDown={lasso.onBackgroundPointerDown}
       >
         <defs>
@@ -527,9 +583,37 @@ export default function Graph() {
                 targetId={targetId}
                 geometry={geometry}
                 opacity={edgeOpacity(sourceId, targetId)}
+                hidden={isHiddenForRetarget(sourceId, targetId)}
               />
             ))}
+
+            {/* Wide, invisible paths to make edges easy to hover in edit mode. */}
+            <g className="zdg-line-hits">
+              {edges.map(({ key, sourceId, targetId, geometry }) => (
+                <path
+                  key={key}
+                  className="zdg-line-hit"
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={12}
+                  d={geometry.d}
+                  onPointerEnter={(event) =>
+                    edit.onEdgeHitPointerEnter(
+                      {
+                        sourceId,
+                        targetId,
+                        tip: { x: geometry.tip[0], y: geometry.tip[1] },
+                      },
+                      event,
+                    )
+                  }
+                  onPointerLeave={edit.onEdgeUiPointerLeave}
+                />
+              ))}
+            </g>
           </g>
+
+          <EditUnderlay layout={displayLayout} drag={edit.drag} />
 
           <g className="zdg-nodes">
             {orderedNodes.map(({ id, x, y, data }) => {
@@ -563,12 +647,15 @@ export default function Graph() {
                   isSearchMatch={
                     focusedIssueId != null && String(focusedIssueId) === id
                   }
-                  isDropTarget={false}
-                  showDependencyHandle={false}
+                  isDropTarget={edit.drag?.dropTargetId === id}
+                  showDependencyHandle={
+                    ctrlDown && hoveredId === id && !edit.drag && !drag
+                  }
                   onPointerEnter={onNodePointerEnter}
                   onPointerLeave={onNodePointerLeave}
                   onPointerDown={onNodePointerDown}
                   onInfoIconClick={onInfoIconClick}
+                  onDependencyHandlePointerDown={edit.onNodeHandlePointerDown}
                 />
               );
             })}
@@ -582,9 +669,19 @@ export default function Graph() {
                 color={endColor}
                 arrowSize={dims.arrowSize}
                 opacity={edgeOpacity(sourceId, targetId)}
+                hidden={isHiddenForRetarget(sourceId, targetId)}
               />
             ))}
           </g>
+
+          <EditOverlay
+            layout={displayLayout}
+            drag={edit.drag}
+            hoveredEdge={edit.hoveredEdge}
+            onEdgeHandlePointerDown={edit.onEdgeHandlePointerDown}
+            onEdgeDelete={edit.onEdgeDelete}
+            onEdgeUiPointerLeave={edit.onEdgeUiPointerLeave}
+          />
         </g>
       </svg>
 
