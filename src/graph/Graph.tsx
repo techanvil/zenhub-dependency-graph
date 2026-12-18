@@ -54,14 +54,14 @@ import {
   planExit,
   type GraphTransitionPlan,
 } from "./transition";
-import type { CoordinateOverrides, GraphNodeData } from "./types";
+import type { CoordinateOverrides, GraphData, GraphNodeData } from "./types";
 
 // Grace period before hiding a node's info icon once the pointer leaves it, so
 // that briefly straying off the node on the way to the icon doesn't hide it.
 const INFO_ICON_HIDE_DELAY = 300;
 const FADED_OPACITY = 0.3;
 
-const emptyGraphData: GraphNodeData[] = [];
+const emptyGraphData: GraphData = [];
 
 interface GraphTransition {
   exit: { frame: GraphFrame; plan: GraphTransitionPlan } | null;
@@ -277,7 +277,7 @@ export default function Graph({ epic, loading = false }: GraphProps) {
   // They only apply to the edited graph: once the graph is reloaded or
   // re-filtered, it's laid out afresh.
   const [pinned, setPinned] = useState<{
-    graphData: GraphNodeData[];
+    graphData: GraphData;
     positions: CoordinateOverrides;
   } | null>(null);
   const pinnedPositions =
@@ -415,7 +415,7 @@ export default function Graph({ epic, loading = false }: GraphProps) {
   graphDataRef.current = graphData;
 
   const onDependencyEdit = useCallback(
-    (updated: GraphNodeData[]) => {
+    (updated: GraphData) => {
       const positions: CoordinateOverrides = {};
       layoutRef.current.nodes.forEach(({ id, x, y }) => {
         positions[id] = { x, y };

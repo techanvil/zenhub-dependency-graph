@@ -1,12 +1,14 @@
 import { createBlockage, deleteIssueDependency } from "./graph-data";
-import { cloneGraphData } from "../utils/clone-graph-data";
+import { addDependency, removeDependency } from "../graph/graph-edits";
 
 type GraphNode = {
-  id: string;
-  parentIds?: string[];
-  zenhubIssueId?: string;
-  repositoryGhId?: number;
+  readonly id: string;
+  readonly parentIds?: readonly string[];
+  readonly zenhubIssueId?: string;
+  readonly repositoryGhId?: number;
 };
+
+type Graph = readonly GraphNode[];
 
 type Edge = { sourceId: string; targetId: string };
 
@@ -20,19 +22,11 @@ export type DependencyOp =
       newTargetId: string;
     };
 
-function uniq(arr: string[]) {
-  return Array.from(new Set(arr));
-}
-
-function removeFromArray(arr: string[], value: string) {
-  return arr.filter((v) => v !== value);
-}
-
 function edgeKey(e: Edge) {
   return `${e.sourceId}->${e.targetId}`;
 }
 
-function getEdges(graphData: GraphNode[]): Edge[] {
+function getEdges(graphData: Graph): Edge[] {
   const edges: Edge[] = [];
   graphData.forEach((node) => {
     (node.parentIds || []).forEach((sourceId) => {
@@ -42,15 +36,15 @@ function getEdges(graphData: GraphNode[]): Edge[] {
   return edges;
 }
 
-function buildNodeMap(graphData: GraphNode[]) {
+function buildNodeMap(graphData: Graph) {
   const map = new Map<string, GraphNode>();
   graphData.forEach((n) => map.set(n.id, n));
   return map;
 }
 
 export function computePendingDependencyOps(
-  baseline: GraphNode[] | undefined,
-  current: GraphNode[] | undefined,
+  baseline: Graph | undefined,
+  current: Graph | undefined,
 ): { ops: DependencyOp[]; creates: Edge[]; deletes: Edge[] } {
   if (!baseline?.length || !current?.length) {
     return { ops: [], creates: [], deletes: [] };
@@ -119,39 +113,24 @@ export function computePendingDependencyOps(
   return { ops, creates, deletes };
 }
 
-function applyEdgeToBaseline(baseline: GraphNode[], op: DependencyOp) {
-  const next = cloneGraphData(baseline);
-
+/** The baseline with the op, now applied to Zenhub, made to it. */
+export function applyEdgeToBaseline<T extends GraphNode>(
+  baseline: readonly T[],
+  op: DependencyOp,
+): readonly T[] {
   if (op.kind === "create") {
-    const target = next.find((n) => n.id === op.edge.targetId);
-    if (!target) return next;
-    target.parentIds = uniq([...(target.parentIds || []), op.edge.sourceId]);
-    return next;
+    return addDependency(baseline, op.edge.sourceId, op.edge.targetId);
   }
 
   if (op.kind === "delete") {
-    const target = next.find((n) => n.id === op.edge.targetId);
-    if (!target) return next;
-    target.parentIds = removeFromArray(
-      target.parentIds || [],
-      op.edge.sourceId,
-    );
-    return next;
+    return removeDependency(baseline, op.edge.sourceId, op.edge.targetId);
   }
 
-  // retarget
-  const oldTarget = next.find((n) => n.id === op.oldTargetId);
-  const newTarget = next.find((n) => n.id === op.newTargetId);
-  if (oldTarget) {
-    oldTarget.parentIds = removeFromArray(
-      oldTarget.parentIds || [],
-      op.sourceId,
-    );
-  }
-  if (newTarget) {
-    newTarget.parentIds = uniq([...(newTarget.parentIds || []), op.sourceId]);
-  }
-  return next;
+  return addDependency(
+    removeDependency(baseline, op.sourceId, op.oldTargetId),
+    op.sourceId,
+    op.newTargetId,
+  );
 }
 
 export async function applyPendingDependencyOps({
@@ -159,16 +138,16 @@ export async function applyPendingDependencyOps({
   current,
   ops,
 }: {
-  baseline: GraphNode[];
-  current: GraphNode[];
+  baseline: Graph;
+  current: Graph;
   ops: DependencyOp[];
 }): Promise<{
-  nextBaseline: GraphNode[];
+  nextBaseline: Graph;
   appliedCount: number;
   totalCount: number;
 }> {
   const nodeMap = buildNodeMap(current);
-  let nextBaseline = cloneGraphData(baseline);
+  let nextBaseline = baseline;
   let appliedCount = 0;
 
   for (const op of ops) {

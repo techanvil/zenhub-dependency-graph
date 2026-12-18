@@ -1,19 +1,22 @@
-// The issue data the graph is built from, as produced by `getGraphData`.
+// The issue data the graph is built from, as produced by `getGraphData`. It's
+// never changed in place: every step that changes it returns new data.
 export interface GraphNodeData {
-  id: string;
-  parentIds: string[];
-  title: string;
-  body?: string;
-  htmlUrl: string;
-  assignees: string[];
-  pipelineName: string;
-  estimate?: number | string | null;
-  sprints?: string[];
-  isChosenSprint?: boolean;
-  isNonEpicIssue?: boolean;
-  zenhubIssueId?: string;
-  repositoryGhId?: number;
+  readonly id: string;
+  readonly parentIds: readonly string[];
+  readonly title: string;
+  readonly body?: string;
+  readonly htmlUrl: string;
+  readonly assignees: readonly string[];
+  readonly pipelineName: string;
+  readonly estimate?: number | string | null;
+  readonly sprints?: readonly string[];
+  readonly isChosenSprint?: boolean;
+  readonly isNonEpicIssue?: boolean;
+  readonly zenhubIssueId?: string;
+  readonly repositoryGhId?: number;
 }
+
+export type GraphData = readonly GraphNodeData[];
 
 export interface Point {
   x: number;

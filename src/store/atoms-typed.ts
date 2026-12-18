@@ -1,6 +1,6 @@
 import { atom, type WritableAtom } from "jotai";
 
-import type { GraphNodeData } from "../graph/types";
+import type { GraphData } from "../graph/types";
 
 // TODO: Migrate the JS atoms to this file.
 
@@ -11,14 +11,10 @@ import type { GraphNodeData } from "../graph/types";
 export type ValueAtom<T> = WritableAtom<T, [T], void>;
 
 // The graph as shown, including dependency edits not yet applied to Zenhub.
-export const currentGraphDataAtom = atom<GraphNodeData[] | undefined>(
-  undefined,
-);
+export const currentGraphDataAtom = atom<GraphData | undefined>(undefined);
 // Last-known persisted dependency state for the currently loaded graph.
 // In-memory only (not persisted to localStorage).
-export const baselineGraphDataAtom = atom<GraphNodeData[] | undefined>(
-  undefined,
-);
+export const baselineGraphDataAtom = atom<GraphData | undefined>(undefined);
 
 // Issue the user has searched for. Setting it pans the graph to that issue and
 // highlights it; null clears the highlight.
@@ -33,7 +29,7 @@ export interface IssueData {
   title: string;
   body: string;
   htmlUrl: string;
-  assignees: string[];
+  assignees: readonly string[];
   estimate?: string;
   pipelineName: string;
 }

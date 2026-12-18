@@ -2,7 +2,6 @@ import { atom } from "jotai";
 
 import { computePendingDependencyOps } from "../data/dependency-changes";
 import { edgeKey, removeAncestors } from "../graph/filters";
-import { cloneGraphData } from "../utils/clone-graph-data";
 import {
   appSettingsAtom,
   baselineGraphDataAtom,
@@ -35,7 +34,5 @@ export const displayedGraphDataAtom = atom((get) => {
     creates.map(({ sourceId, targetId }) => edgeKey(sourceId, targetId)),
   );
 
-  const displayed = cloneGraphData(current);
-  removeAncestors(displayed, pendingCreates);
-  return displayed;
+  return removeAncestors(current, pendingCreates);
 });
