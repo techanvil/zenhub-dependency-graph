@@ -1,37 +1,34 @@
 /**
  * External dependencies
  */
-import { useEffect, useState, useRef } from "react";
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useEffect, useState } from "react";
+import { useAtomValue, useSetAtom } from "jotai";
 import { Box, Text } from "@chakra-ui/react";
 
 /**
  * Internal dependencies
  */
 import {
-  generateGraph,
+  removeAncestors,
   removeNonEpicIssues,
   removeSelfContainedIssues,
   removePipelineIssues,
-} from "../../d3";
+} from "../../graph/filters";
+import Graph from "../../graph/Graph";
 import { getGraphData } from "../../data/graph-data";
 import { isEmpty } from "../../utils/common";
 import {
-  additionalColorsAtom,
   APIKeyAtom,
   appSettingsAtom,
-  coordinateOverridesAtom,
   baselineGraphDataAtom,
   currentGraphDataAtom,
   epicAtom,
-  graphRenderNonceAtom,
+  focusedIssueIdAtom,
   hiddenIssuesAtom,
   nonEpicIssuesAtom,
-  pipelineColorsAtom,
   pipelineHiddenAtom,
   selfContainedIssuesAtom,
   sprintAtom,
-  store,
   workspaceAtom,
 } from "../../store/atoms";
 import IssuePreviewPopup from "../IssuePreviewPopup/IssuePreviewPopup";
@@ -39,9 +36,6 @@ import SelectionCountPill from "../SelectionCountPill/SelectionCountPill";
 import { cloneGraphData } from "../../utils/clone-graph-data";
 
 export default function SVG() {
-  const ref = useRef();
-  const [graphData, setGraphData] = useState();
-  const [error, setError] = useState();
   const [loading, setLoading] = useState(false);
 
   const setNonEpicIssues = useSetAtom(nonEpicIssuesAtom);
@@ -49,26 +43,20 @@ export default function SVG() {
   const setHiddenIssues = useSetAtom(hiddenIssuesAtom);
   const setCurrentGraphData = useSetAtom(currentGraphDataAtom);
   const setBaselineGraphData = useSetAtom(baselineGraphDataAtom);
+  const setFocusedIssueId = useSetAtom(focusedIssueIdAtom);
 
   const APIKey = useAtomValue(APIKeyAtom);
   const appSettings = useAtomValue(appSettingsAtom);
   const workspace = useAtomValue(workspaceAtom);
   const epic = useAtomValue(epicAtom);
   const sprint = useAtomValue(sprintAtom);
-  const pipelineColors = useAtomValue(pipelineColorsAtom);
-  const additionalColors = useAtomValue(additionalColorsAtom);
   const pipelineHidden = useAtomValue(pipelineHiddenAtom);
-  const [coordinateOverrides, saveCoordinateOverrides] = useAtom(
-    coordinateOverridesAtom,
-  );
-  const graphRenderNonce = useAtomValue(graphRenderNonceAtom);
 
   useEffect(() => {
     if (isEmpty(APIKey) || isEmpty(workspace) || isEmpty(epic)) {
       return;
     }
 
-    setError(null);
     setLoading(true);
     // Reset baseline while loading a new graph so pending changes don't leak between epics/workspaces.
     setBaselineGraphData(undefined);
@@ -94,13 +82,23 @@ export default function SVG() {
         });
         setHiddenIssues(hiddenIssues);
 
-        const loaded = cloneGraphData(graphData);
-        setGraphData(loaded);
-        setBaselineGraphData(cloneGraphData(loaded));
+        // The baseline keeps ancestor dependencies, so that applying changes
+        // doesn't delete them from Zenhub. The pending changes are worked out
+        // against a copy with them removed.
+        setBaselineGraphData(cloneGraphData(graphData));
+
+        const current = cloneGraphData(graphData);
+        if (!appSettings.showAncestorDependencies) {
+          removeAncestors(current);
+        }
+
+        // The searched-for issue may not be in the new graph.
+        setFocusedIssueId(null);
+        setCurrentGraphData(current);
       })
       .catch((err) => {
         console.log("getGraphData error", err);
-        setGraphData([]);
+        setCurrentGraphData([]);
       })
       .finally(() => {
         setLoading(false);
@@ -115,61 +113,20 @@ export default function SVG() {
     setNonEpicIssues,
     setSelfContainedIssues,
     setHiddenIssues,
+    setCurrentGraphData,
+    setBaselineGraphData,
+    setFocusedIssueId,
     sprint,
     pipelineHidden,
-  ]);
-
-  useEffect(() => {
-    if (loading || error || !graphData || !ref.current) {
-      return;
-    }
-
-    try {
-      // Use the latest in-memory graph when forcing a redraw (e.g. after applying pending ops).
-      const latestGraphData = store.get(currentGraphDataAtom) || graphData;
-      generateGraph(
-        latestGraphData,
-        ref.current,
-        {
-          pipelineColors,
-          additionalColors,
-          epic,
-          coordinateOverrides,
-          saveCoordinateOverrides,
-          setCurrentGraphData,
-        },
-        appSettings,
-      );
-    } catch (err) {
-      console.log("generateGraph error", err);
-      setError(err);
-    }
-  }, [
-    graphData,
-    graphRenderNonce,
-    appSettings,
-    workspace,
-    pipelineColors,
-    additionalColors,
-    coordinateOverrides,
-    saveCoordinateOverrides,
-    epic,
-    setCurrentGraphData,
-    loading,
-    error,
   ]);
 
   if (loading) {
     return <Text padding="20px">⏳ Loading...</Text>;
   }
 
-  if (error) {
-    return <Text padding="20px">❌ {error.toString()}</Text>;
-  }
-
   return (
     <Box h="var(--main-height)" position="relative">
-      <svg id="zdg-graph" style={{ width: "100%", height: "100%" }} ref={ref} />
+      <Graph />
       <IssuePreviewPopup />
       <SelectionCountPill />
     </Box>

@@ -59,7 +59,6 @@ import {
   currentGraphDataAtom,
   epicAtom,
   focusedIssueIdAtom,
-  graphRenderNonceAtom,
   hiddenIssuesAtom,
   nonEpicIssuesAtom,
   PANES,
@@ -127,7 +126,6 @@ export default function Header({
   const baselineGraphData = useAtomValue(baselineGraphDataAtom);
   const currentGraphData = useAtomValue(currentGraphDataAtom);
   const setBaselineGraphData = useSetAtom(baselineGraphDataAtom);
-  const bumpGraphRenderNonce = useSetAtom(graphRenderNonceAtom);
 
   const [coordinateOverrides, saveCoordinateOverrides] = useAtom(
     coordinateOverridesAtom,
@@ -437,10 +435,6 @@ export default function Header({
       // Clear pending by treating the now-applied graph as baseline.
       // (We use the updated baseline derived from applied operations, so retries don't re-send.)
       setBaselineGraphData(nextBaseline);
-      // After all ops have been successfully applied, redraw using in-memory graph state.
-      if (appliedCount === totalCount) {
-        bumpGraphRenderNonce((n) => (typeof n === "number" ? n + 1 : 1));
-      }
 
       toast({
         title: "Applied changes",

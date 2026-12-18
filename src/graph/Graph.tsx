@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { Box } from "@chakra-ui/react";
+import { Box, Text } from "@chakra-ui/react";
 
 import {
   additionalColorsAtom,
@@ -219,22 +219,33 @@ export default function Graph() {
     {},
   );
 
-  const layout = useMemo(
-    () =>
-      computeLayout(
-        graphData,
-        { snapToGrid, showIssueDetails, showIssueSprints },
-        { ...pinnedPositions, ...coordinateOverrides },
-      ),
-    [
-      graphData,
-      snapToGrid,
-      showIssueDetails,
-      showIssueSprints,
-      pinnedPositions,
-      coordinateOverrides,
-    ],
-  );
+  const { layout, layoutError } = useMemo(() => {
+    const settings = { snapToGrid, showIssueDetails, showIssueSprints };
+
+    try {
+      return {
+        layout: computeLayout(graphData, settings, {
+          ...pinnedPositions,
+          ...coordinateOverrides,
+        }),
+        layoutError: null,
+      };
+    } catch (error) {
+      // E.g. d3-dag rejecting a graph with a cycle or a missing issue.
+      console.log("computeLayout error", error);
+      return {
+        layout: computeLayout([], settings),
+        layoutError: error as Error,
+      };
+    }
+  }, [
+    graphData,
+    snapToGrid,
+    showIssueDetails,
+    showIssueSprints,
+    pinnedPositions,
+    coordinateOverrides,
+  ]);
 
   const { dims, colorMap } = layout;
 
@@ -513,6 +524,11 @@ export default function Graph() {
 
   return (
     <Box position="relative" w="100%" h="100%">
+      {layoutError && (
+        <Text padding="20px" position="absolute">
+          ❌ {layoutError.toString()}
+        </Text>
+      )}
       <svg
         id="zdg-graph"
         ref={zoom.svgRef}
