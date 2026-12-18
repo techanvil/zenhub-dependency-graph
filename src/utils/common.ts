@@ -103,3 +103,11 @@ export function deepEquals(obj1: unknown, obj2: unknown): boolean {
 export function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/**
+ * How to refer to an issue in text: "#123" for an issue number, or the
+ * display id as it is when it already says which issue, e.g. "repo#123".
+ */
+export function formatIssueReference(displayId: string): string {
+  return /^\d+$/.test(displayId) ? `#${displayId}` : displayId;
+}

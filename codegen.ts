@@ -14,6 +14,24 @@ const config: CodegenConfig = {
         "!src/providers/zenhub/gql/**",
       ],
     },
+    "./src/providers/github/gql/": {
+      preset: "client",
+      // Fetched by script/fetch-github-schema.sh.
+      schema: "./github-schema.graphql",
+      documents: [
+        "src/providers/github/**/*.{ts,tsx}",
+        "!src/providers/github/gql/**",
+      ],
+      // GitHub's schema is large, so only generate the types that the
+      // documents use.
+      config: {
+        onlyOperationTypes: true,
+        enumsAsTypes: true,
+      },
+      presetConfig: {
+        fragmentMasking: false,
+      },
+    },
   },
 };
 

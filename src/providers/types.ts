@@ -7,7 +7,7 @@ import type { ComponentType } from "react";
 
 import type { GraphData, GraphNodeData } from "../graph/types";
 
-export type ProviderId = "zenhub";
+export type ProviderId = "zenhub" | "github";
 
 /**
  * What the provider calls things, in lower case, for the UI to use, e.g.

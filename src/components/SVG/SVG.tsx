@@ -28,7 +28,7 @@ import {
   type DroppedEdit,
   type PendingEdges,
 } from "../../data/filter-graph-data";
-import { isEmpty } from "../../utils/common";
+import { formatIssueReference, isEmpty } from "../../utils/common";
 import {
   APIKeyAtom,
   appSettingsAtom,
@@ -113,7 +113,7 @@ function DroppedEditsDescription({
   const displayIds = new Map(
     graphData.map(({ id, displayId }) => [id, displayId]),
   );
-  const name = (id: string) => `#${displayIds.get(id) ?? id}`;
+  const name = (id: string) => formatIssueReference(displayIds.get(id) ?? id);
 
   return (
     <>

@@ -4,12 +4,14 @@
  * components, which use the store.
  */
 import type { ProviderId, ProviderMeta } from "./types";
+import { githubMeta } from "./github/meta";
 import { zenhubMeta } from "./zenhub/meta";
 
 export const DEFAULT_PROVIDER_ID: ProviderId = "zenhub";
 
 export const providerMetas: Readonly<Record<ProviderId, ProviderMeta>> = {
   zenhub: zenhubMeta,
+  github: githubMeta,
 };
 
 export function isProviderId(id: unknown): id is ProviderId {

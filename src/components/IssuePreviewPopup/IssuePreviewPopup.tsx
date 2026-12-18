@@ -20,6 +20,7 @@ import {
   issuePreviewPopupAtom,
 } from "../../store/atoms";
 import { store } from "../../store/atoms";
+import { formatIssueReference } from "../../utils/common";
 import { calculatePopupPosition } from "../../utils/popup-position";
 
 function IssuePreviewPopup() {
@@ -167,7 +168,7 @@ function IssuePreviewPopup() {
           </Text>
           <HStack spacing={1} flexShrink={0}>
             <Badge colorScheme="blue" variant="subtle">
-              #{issueData.displayId}
+              {formatIssueReference(issueData.displayId)}
             </Badge>
             <CloseButton size="sm" onClick={closePopup} />
           </HStack>
