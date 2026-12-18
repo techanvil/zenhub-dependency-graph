@@ -193,8 +193,8 @@ export default function Header({
 
   usePageTitle(
     rootIssueTitle
-      ? `${capitalize(terms.root)}: ${rootIssueTitle} - IDG`
-      : "IDG",
+      ? `${capitalize(terms.root)}: ${rootIssueTitle} - Epigraph`
+      : "Epigraph",
   );
 
   async function onApplyChanges() {

@@ -1,10 +1,10 @@
-# IDG: Issue Dependency Graph
+# Epigraph
 
-Shows which issues block which, for a Zenhub epic or a GitHub parent issue. Formerly ZDG, the Zenhub Dependency Graph.
+The epic dependency graph: shows which issues block which, for a Zenhub epic or a GitHub parent issue. Formerly ZDG, the Zenhub Dependency Graph.
 
 https://techanvil.github.io/zenhub-dependency-graph/
 
-For the IDG integration with Gemini, see https://github.com/techanvil/chrysalis/
+For the Epigraph integration with Gemini, see https://github.com/techanvil/chrysalis/
 
 ## Sources
 
