@@ -69,3 +69,37 @@ describe("switchProviderAtom", () => {
     expect(atoms.store.get(atoms.rootAtom)).toBe("12");
   });
 });
+
+describe("links from before there were other providers", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("are for Zenhub, whichever provider was last used", async () => {
+    const browser = stubBrowser("https://zdg.test/?workspace=Alpha&epic=12", {
+      source: "github",
+    });
+    const atoms = await loadStore();
+
+    expect(atoms.store.get(atoms.providerIdAtom)).toBe("zenhub");
+    expect(atoms.store.get(atoms.containerAtom)).toBe("Alpha");
+    expect(atoms.store.get(atoms.rootAtom)).toBe("12");
+    expect(browser.searchParams().get("source")).toBe("zenhub");
+  });
+
+  it("don't change the provider of a link that says it", async () => {
+    stubBrowser("https://zdg.test/?source=github&workspace=octo-org%2F1", {
+      source: "zenhub",
+    });
+    const atoms = await loadStore();
+
+    expect(atoms.store.get(atoms.providerIdAtom)).toBe("github");
+  });
+
+  it("don't change the provider when nothing's chosen", async () => {
+    stubBrowser("https://zdg.test/", { source: "github" });
+    const atoms = await loadStore();
+
+    expect(atoms.store.get(atoms.providerIdAtom)).toBe("github");
+  });
+});

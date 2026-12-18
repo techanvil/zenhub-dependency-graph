@@ -54,6 +54,26 @@ export const hiddenIssuesAtom = atom<readonly GraphNodeData[] | undefined>(
 
 // --- Provider ---
 
+/**
+ * Links from before there were other providers say what to graph, but not
+ * where from, which is always Zenhub. Without this, the provider in local
+ * storage would be used.
+ */
+function addSourceToZenhubLink() {
+  const url = new URL(window.location.href);
+  const { searchParams } = url;
+
+  if (
+    !searchParams.has("source") &&
+    (searchParams.has("workspace") || searchParams.has("epic"))
+  ) {
+    searchParams.set("source", "zenhub");
+    window.history.replaceState(window.history.state, "", url);
+  }
+}
+
+addSourceToZenhubLink();
+
 /** The service issues are graphed from. */
 export const providerIdAtom = atomWithParameterPersistence<ProviderId>(
   "source",
