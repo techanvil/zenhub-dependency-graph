@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import {
   Box,
   Button,
@@ -38,8 +38,10 @@ import {
   APIKeyAtom,
   appSettingsAtom,
   colorModePreferenceAtom,
+  providerMetaAtom,
   type ColorModePreference,
 } from "../../store/atoms";
+import { capitalize } from "../../utils/common";
 import type { AppSettings } from "../../graph/types";
 
 function InfoTooltip({ label }: { label: ReactNode }) {
@@ -216,6 +218,7 @@ export default function SettingsModal({
   onClose: () => void;
 }) {
   const [APIKey, saveAPIKey] = useAtom(APIKeyAtom);
+  const { auth, terms } = useAtomValue(providerMetaAtom);
   const [appSettings, saveAppSettings] = useAtom(appSettingsAtom);
   const [colorModePreference, setColorModePreference] = useAtom(
     colorModePreferenceAtom,
@@ -291,7 +294,7 @@ export default function SettingsModal({
                 <SettingsCard>
                   <Box px="4" py="3">
                     <FormControl>
-                      <FormLabel fontWeight="normal">Zenhub API key</FormLabel>
+                      <FormLabel fontWeight="normal">{auth.label}</FormLabel>
                       <Input
                         placeholder="API Key"
                         value={settingsState.APIKey}
@@ -301,12 +304,8 @@ export default function SettingsModal({
                       />
                       <FormHelperText>
                         To generate your Personal API Key, go to the{" "}
-                        <Link
-                          href="https://app.zenhub.com/settings/tokens"
-                          isExternal
-                          color="teal.500"
-                        >
-                          API section of your Zenhub Dashboard
+                        <Link href={auth.helpUrl} isExternal color="teal.500">
+                          {auth.helpLabel}
                         </Link>
                         .
                       </FormHelperText>
@@ -342,8 +341,8 @@ export default function SettingsModal({
                 <SectionHeading>Graph contents</SectionHeading>
                 <SettingsCard>
                   <SwitchSetting
-                    label="Show non-epic issues"
-                    tooltip="Include issues that aren't part of the current epic but are connected to it through dependencies."
+                    label={`Show non-${terms.root} issues`}
+                    tooltip={`Include issues that aren't part of the current ${terms.root} but are connected to it through dependencies.`}
                     settingKey="showNonEpicIssues"
                     settings={s}
                     onChange={updateAppSettings}
@@ -356,8 +355,8 @@ export default function SettingsModal({
                     onChange={updateAppSettings}
                   />
                   <SwitchSetting
-                    label="Show closed epics"
-                    tooltip="Include epics that have been closed in the epic selector. When off, only open epics are listed."
+                    label={`Show closed ${terms.roots}`}
+                    tooltip={`Include ${terms.roots} that have been closed in the ${terms.root} selector. When off, only open ${terms.roots} are listed.`}
                     settingKey="showClosedEpics"
                     settings={s}
                     onChange={updateAppSettings}
@@ -381,8 +380,8 @@ export default function SettingsModal({
                     onChange={updateAppSettings}
                   />
                   <SwitchSetting
-                    label="Show issue sprints"
-                    tooltip="Display the sprint each issue belongs to on its card."
+                    label={`Show issue ${terms.iterations}`}
+                    tooltip={`Display the ${terms.iteration} each issue belongs to on its card.`}
                     settingKey="showIssueSprints"
                     settings={s}
                     onChange={updateAppSettings}
@@ -424,7 +423,7 @@ export default function SettingsModal({
                   />
                   <SwitchSetting
                     label="Animate graph changes"
-                    tooltip="Animate the switch from one epic's graph to the next, and show dependencies flowing while a graph loads."
+                    tooltip={`Animate the switch from one ${terms.root}'s graph to the next, and show dependencies flowing while a graph loads.`}
                     settingKey="animateGraphChanges"
                     settings={s}
                     onChange={updateAppSettings}
@@ -447,9 +446,9 @@ export default function SettingsModal({
               <TabPanel>
                 <SettingsCard>
                   <SwitchSetting
-                    label="Show non-epic blocked issues"
+                    label={`Show non-${terms.root} blocked issues`}
                     description="Recommended to leave this off"
-                    tooltip="Non-epic issues are issues that aren't part of the current epic but are connected to it through dependencies. By default only those that block the epic's issues are shown; enable this to also include ones that are blocked by them. May significantly increase graph size."
+                    tooltip={`${capitalize(`non-${terms.root}`)} issues are issues that aren't part of the current ${terms.root} but are connected to it through dependencies. By default only those that block the ${terms.root}'s issues are shown; enable this to also include ones that are blocked by them. May significantly increase graph size.`}
                     settingKey="showNonEpicBlockedIssues"
                     settings={s}
                     onChange={updateAppSettings}

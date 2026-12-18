@@ -1,4 +1,4 @@
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 
 import {
   AlertDialog,
@@ -25,21 +25,33 @@ import { useRef, useState } from "react";
 import Sketch from "@uiw/react-color-sketch";
 import {
   additionalColorDefaults,
-  pipelineColorDefaults,
+  CHOSEN_ITERATION_COLOR_KEY,
 } from "../graph/constants";
 import { deepEquals } from "../utils/common";
 import {
   additionalColorsAtom,
-  pipelineColorsAtom,
-  pipelineHiddenAtom,
+  hiddenStatusesAtom,
+  providerMetaAtom,
+  statusColorsAtom,
 } from "../store/atoms";
+import type { ProviderTerms } from "../providers/types";
+
+/** The label for an additional colour, in the provider's terms. */
+function getAdditionalColorLabel(key: string, terms: ProviderTerms) {
+  return key === CHOSEN_ITERATION_COLOR_KEY
+    ? `Selected ${terms.iteration}`
+    : key;
+}
 
 interface LegendItemProps {
   label: string;
+  /** The key the colour is saved by, if not the label. */
+  colorKey?: string;
   color: string;
   colors: Record<string, string>;
   isSolo?: boolean;
   saveColors: (colors: Record<string, string>) => void;
+  terms: ProviderTerms;
   /** Only given for items that can be hidden. */
   isHidden?: boolean;
   saveIsHidden?: (isHidden: boolean, isCtrlPressed: boolean) => void;
@@ -47,10 +59,12 @@ interface LegendItemProps {
 
 function LegendItem({
   label,
+  colorKey,
   color,
   colors,
   isSolo,
   saveColors,
+  terms,
   isHidden,
   saveIsHidden,
 }: LegendItemProps) {
@@ -96,7 +110,7 @@ function LegendItem({
                   onClick={() => {
                     saveColors({
                       ...colors,
-                      [label]: hex,
+                      [colorKey ?? label]: hex,
                     });
                     onClose();
                   }}
@@ -118,8 +132,8 @@ function LegendItem({
         <Switch
           title={
             isSolo
-              ? "Ctrl+click to show all pipelines"
-              : "Ctrl+click to solo this pipeline"
+              ? `Ctrl+click to show all ${terms.statuses}`
+              : `Ctrl+click to solo this ${terms.status}`
           }
           // The switch shows the visible state, so we need to invert isHidden.
           isChecked={!isHidden}
@@ -134,10 +148,11 @@ function LegendItem({
 }
 
 export function Legend() {
-  const [pipelineColors, savePipelineColors] = useAtom(pipelineColorsAtom);
+  const { terms, defaultStatusColors } = useAtomValue(providerMetaAtom);
+  const [statusColors, saveStatusColors] = useAtom(statusColorsAtom);
   const [additionalColors, saveAdditionalColors] =
     useAtom(additionalColorsAtom);
-  const [pipelineHidden, savePipelineHidden] = useAtom(pipelineHiddenAtom);
+  const [hiddenStatuses, saveHiddenStatuses] = useAtom(hiddenStatusesAtom);
 
   const {
     isOpen: isResetOpen,
@@ -153,43 +168,44 @@ export function Legend() {
   } = useDisclosure();
   const unhideCancelRef = useRef<HTMLButtonElement>(null);
 
-  const pipelineColorItems = Object.entries(pipelineColors);
+  const statusColorItems = Object.entries(statusColors);
 
   const colorsAreCustomised = !(
-    deepEquals(pipelineColors, pipelineColorDefaults) &&
+    deepEquals(statusColors, defaultStatusColors) &&
     deepEquals(additionalColors, additionalColorDefaults)
   );
 
   return (
     <Flex direction="column">
-      {pipelineColorItems.map(([label, color], index) => {
+      {statusColorItems.map(([label, color], index) => {
         const isSolo =
-          !pipelineHidden[label] &&
-          Object.keys(pipelineHidden).length ===
-            Object.keys(pipelineColors).length - 1;
+          !hiddenStatuses[label] &&
+          Object.keys(hiddenStatuses).length ===
+            Object.keys(statusColors).length - 1;
 
         return (
           <LegendItem
             key={index}
             label={label}
             color={color}
-            colors={pipelineColors}
+            colors={statusColors}
             isSolo={isSolo}
-            saveColors={savePipelineColors}
-            isHidden={!!pipelineHidden[label]}
+            saveColors={saveStatusColors}
+            terms={terms}
+            isHidden={!!hiddenStatuses[label]}
             saveIsHidden={(isHidden, isCtrlPressed) => {
-              // TODO: pipelineHidden could in fact be an array rather than an object.
-              let newHidden = { ...pipelineHidden };
+              // TODO: hiddenStatuses could in fact be an array rather than an object.
+              let newHidden = { ...hiddenStatuses };
 
               if (isCtrlPressed) {
                 if (isSolo) {
                   newHidden = {};
                 } else {
-                  Object.keys(pipelineColors).forEach((pipelineName) => {
-                    if (pipelineName === label) {
-                      delete newHidden[pipelineName];
+                  Object.keys(statusColors).forEach((status) => {
+                    if (status === label) {
+                      delete newHidden[status];
                     } else {
-                      newHidden[pipelineName] = true;
+                      newHidden[status] = true;
                     }
                   });
                 }
@@ -203,7 +219,7 @@ export function Legend() {
 
               console.log("newHidden", newHidden);
 
-              savePipelineHidden(newHidden);
+              saveHiddenStatuses(newHidden);
             }}
           />
         );
@@ -217,19 +233,21 @@ export function Legend() {
           return (
             <LegendItem
               key={index}
-              label={label}
+              label={getAdditionalColorLabel(label, terms)}
+              colorKey={label}
               color={color}
               colors={additionalColors}
               saveColors={saveAdditionalColors}
+              terms={terms}
             />
           );
         })
       }
-      {Object.keys(pipelineHidden).length > 0 && (
+      {Object.keys(hiddenStatuses).length > 0 && (
         <>
           <hr />
           <Button mt={2} size="sm" colorScheme="blue" onClick={onUnhideOpen}>
-            Unhide all pipelines
+            Unhide all {terms.statuses}
           </Button>
         </>
       )}
@@ -249,9 +267,9 @@ export function Legend() {
       >
         <AlertDialogOverlay>
           <AlertDialogContent>
-            <AlertDialogHeader>Unhide all pipelines</AlertDialogHeader>
+            <AlertDialogHeader>Unhide all {terms.statuses}</AlertDialogHeader>
             <AlertDialogBody>
-              This will make all hidden pipelines visible again.
+              This will make all hidden {terms.statuses} visible again.
             </AlertDialogBody>
             <AlertDialogFooter>
               <Button ref={unhideCancelRef} onClick={onUnhideClose}>
@@ -261,7 +279,7 @@ export function Legend() {
                 colorScheme="blue"
                 ml={3}
                 onClick={() => {
-                  savePipelineHidden({});
+                  saveHiddenStatuses({});
                   onUnhideClose();
                 }}
               >
@@ -281,7 +299,7 @@ export function Legend() {
           <AlertDialogContent>
             <AlertDialogHeader>Reset colours</AlertDialogHeader>
             <AlertDialogBody>
-              This will restore all pipeline and issue colours to their
+              This will restore all {terms.status} and issue colours to their
               defaults. This cannot be undone.
             </AlertDialogBody>
             <AlertDialogFooter>
@@ -292,7 +310,7 @@ export function Legend() {
                 colorScheme="red"
                 ml={3}
                 onClick={() => {
-                  savePipelineColors(pipelineColorDefaults);
+                  saveStatusColors(defaultStatusColors);
                   saveAdditionalColors(additionalColorDefaults);
                   onResetClose();
                 }}

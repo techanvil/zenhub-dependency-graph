@@ -167,7 +167,7 @@ function IssuePreviewPopup() {
           </Text>
           <HStack spacing={1} flexShrink={0}>
             <Badge colorScheme="blue" variant="subtle">
-              #{issueData.id}
+              #{issueData.displayId}
             </Badge>
             <CloseButton size="sm" onClick={closePopup} />
           </HStack>
@@ -186,7 +186,7 @@ function IssuePreviewPopup() {
         )}
 
         <Badge colorScheme="gray" variant="outline" alignSelf="flex-start">
-          {issueData.pipelineName}
+          {issueData.status}
         </Badge>
 
         {htmlContent && (

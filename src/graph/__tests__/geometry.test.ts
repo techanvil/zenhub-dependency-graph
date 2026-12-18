@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   getArrowEndColor,
+  getCombinedIterations,
   getEdgeGeometry,
   getGraphDimensions,
   getIntersection,
@@ -18,11 +19,12 @@ const dims = getGraphDimensions({
 function node(overrides: Partial<GraphNodeData> = {}): GraphNodeData {
   return {
     id: "1",
+    displayId: "1",
     parentIds: [],
     title: "",
     htmlUrl: "",
     assignees: [],
-    pipelineName: "Backlog",
+    status: "Backlog",
     ...overrides,
   };
 }
@@ -105,16 +107,42 @@ describe("getEdgeGeometry", () => {
 describe("colours", () => {
   const colorMap = new Map([["2", "#123456"]]);
 
-  it("prefers the pipeline colour over the rainbow fallback", () => {
+  it("prefers the status colour over the rainbow fallback", () => {
     expect(
       getNodeColor(node({ id: "2" }), { Backlog: "#abcdef" }, colorMap),
     ).toBe("#abcdef");
     expect(getNodeColor(node({ id: "2" }), {}, colorMap)).toBe("#123456");
   });
 
-  it("marks edges from epic issues into external issues", () => {
+  it("marks edges from the root issue's issues into external issues", () => {
     expect(
-      getArrowEndColor(node(), node({ isNonEpicIssue: true }), {}, colorMap),
+      getArrowEndColor(node(), node({ isExternal: true }), {}, colorMap),
     ).toBe("tomato");
+  });
+});
+
+describe("getCombinedIterations", () => {
+  it("is empty for no iterations", () => {
+    expect(getCombinedIterations(undefined)).toBe("");
+    expect(getCombinedIterations([])).toBe("");
+  });
+
+  it("shortens names that share a first part", () => {
+    expect(getCombinedIterations(["Sprint 12"])).toBe("Sprint 12");
+    expect(getCombinedIterations(["Sprint 12", "Sprint 13"])).toBe(
+      "Sprint 12, 13",
+    );
+    expect(getCombinedIterations(["Iteration 4", "Iteration 5"])).toBe(
+      "Iteration 4, 5",
+    );
+  });
+
+  it("lists names that don't share a first part in full", () => {
+    expect(getCombinedIterations(["Sprint 12", "Iteration 5"])).toBe(
+      "Sprint 12, Iteration 5",
+    );
+    expect(getCombinedIterations(["Backlog", "Sprint 12"])).toBe(
+      "Backlog, Sprint 12",
+    );
   });
 });

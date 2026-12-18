@@ -5,7 +5,7 @@ import { EdgeArrow, EdgeGradient, EdgeLine } from "./GraphEdge";
 import { GraphNode } from "./GraphNode";
 import type { GraphLayout } from "./layout";
 import { getTimingStyle, type GraphTransitionPlan } from "./transition";
-import type { PipelineColors } from "./types";
+import type { StatusAbbreviations, StatusColors } from "./types";
 
 // Keeps the old graph's gradients apart from the new graph's for shared edges.
 const EXITING_GRADIENT_PREFIX = "x";
@@ -28,22 +28,24 @@ export interface GraphFrame {
 interface ExitingGraphProps {
   frame: GraphFrame;
   plan: GraphTransitionPlan;
-  pipelineColors: PipelineColors;
-  sprintOutlineColor: string;
+  statusColors: StatusColors;
+  chosenIterationOutlineColor: string;
+  statusAbbreviations: StatusAbbreviations;
   showIssueDetails: boolean;
   showIssueEstimates: boolean;
   showIssueSprints: boolean;
 }
 
 /**
- * The previous epic's graph, unwinding from the bottom up while the next one
+ * The previous graph, unwinding from the bottom up while the next one
  * builds. It's only for show: it takes no pointer events.
  */
 export const ExitingGraph = memo(function ExitingGraph({
   frame,
   plan,
-  pipelineColors,
-  sprintOutlineColor,
+  statusColors,
+  chosenIterationOutlineColor,
+  statusAbbreviations,
   showIssueDetails,
   showIssueEstimates,
   showIssueSprints,
@@ -97,9 +99,10 @@ export const ExitingGraph = memo(function ExitingGraph({
             y={y}
             rectWidth={dims.rectWidth}
             rectHeight={dims.rectHeight}
-            fill={getNodeColor(data, pipelineColors, colorMap)}
-            textColor={getNodeTextColor(data, pipelineColors, colorMap)}
-            sprintOutlineColor={sprintOutlineColor}
+            fill={getNodeColor(data, statusColors, colorMap)}
+            textColor={getNodeTextColor(data, statusColors, colorMap)}
+            chosenIterationOutlineColor={chosenIterationOutlineColor}
+            statusAbbreviations={statusAbbreviations}
             opacity={layout.overlapOpacities[id] || 1}
             showIssueDetails={showIssueDetails}
             showIssueEstimates={showIssueEstimates}

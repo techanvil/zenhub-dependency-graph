@@ -15,14 +15,16 @@ import {
   closedIssuePreviewPopup,
   coordinateOverridesAtom,
   currentGraphDataAtom,
-  epicAtom,
   focusedIssueIdAtom,
+  rootKeyAtom,
   issuePreviewPopupAtom,
-  pipelineColorsAtom,
+  providerMetaAtom,
   selectedIssueCountAtom,
+  statusColorsAtom,
   store,
 } from "../store/atoms";
 import { displayedGraphDataAtom } from "../store/displayed-graph";
+import { CHOSEN_ITERATION_COLOR_KEY } from "./constants";
 import {
   getArrowEndColor,
   getEdgeGeometry,
@@ -177,10 +179,13 @@ function getDropTargetRect(
     true,
   );
 
-  // Leave room for a sprint outline on an issue already there.
+  // Leave room for an iteration outline on an issue already there.
   const targetHasOutline = layout.nodes.some(
     ({ id, x, y, data }) =>
-      id !== node.id && x === target.x && y === target.y && data.isChosenSprint,
+      id !== node.id &&
+      x === target.x &&
+      y === target.y &&
+      data.isInChosenIteration,
   );
   const padding = targetHasOutline ? 10 : 5;
   const width = layout.dims.rectWidth + padding;
@@ -231,30 +236,37 @@ function getSelectionOutline(
 }
 
 type GraphProps = {
-  /** The epic the graph data belongs to. */
-  epic: number | "" | null;
+  /**
+   * Says whose graph the graph data is, e.g. which epic's (see
+   * `rootKeyAtom`), or null if none has been loaded.
+   */
+  rootKey: string | null;
   /** Whether new graph data is being fetched. */
   loading?: boolean;
 };
 
-export default function Graph({ epic, loading = false }: GraphProps) {
+export default function Graph({ rootKey, loading = false }: GraphProps) {
   // Every dependency, which edits are made to...
   const graphData = useAtomValue(currentGraphDataAtom) ?? emptyGraphData;
   // ...and those shown, which are laid out.
   const displayedGraphData =
     useAtomValue(displayedGraphDataAtom) ?? emptyGraphData;
   const appSettings = useAtomValue(appSettingsAtom);
-  const pipelineColors = useAtomValue(pipelineColorsAtom);
+  const statusColors = useAtomValue(statusColorsAtom);
+  const { statusAbbreviations } = useAtomValue(providerMetaAtom);
   const additionalColors = useAtomValue(additionalColorsAtom);
-  const selectedEpic = useAtomValue(epicAtom);
-  const selectedEpicOverrides = useAtomValue(coordinateOverridesAtom);
-  // Saved positions are per epic. While another epic loads, keep using those
-  // of the epic on screen, so its graph doesn't revert to the default layout.
-  const graphEpicOverridesRef = useRef(selectedEpicOverrides);
-  if (epic === selectedEpic) {
-    graphEpicOverridesRef.current = selectedEpicOverrides;
+  const chosenIterationOutlineColor =
+    additionalColors[CHOSEN_ITERATION_COLOR_KEY];
+  const selectedRootKey = useAtomValue(rootKeyAtom);
+  const selectedGraphOverrides = useAtomValue(coordinateOverridesAtom);
+  // Saved positions are per graph (e.g. per epic). While another graph loads,
+  // keep using those of the graph on screen, so it doesn't revert to the
+  // default layout.
+  const graphOverridesRef = useRef(selectedGraphOverrides);
+  if (rootKey === selectedRootKey) {
+    graphOverridesRef.current = selectedGraphOverrides;
   }
-  const coordinateOverrides = graphEpicOverridesRef.current;
+  const coordinateOverrides = graphOverridesRef.current;
   const saveCoordinateOverrides = useSetAtom(coordinateOverridesAtom);
   const setCurrentGraphData = useSetAtom(currentGraphDataAtom);
   const setSelectedIssueCount = useSetAtom(selectedIssueCountAtom);
@@ -313,16 +325,16 @@ export default function Graph({ epic, loading = false }: GraphProps) {
 
   const { dims, colorMap } = layout;
 
-  // --- Switching epic ---
+  // --- Switching graph ---
 
-  // What was last drawn, to animate away when the epic changes.
+  // What was last drawn, to animate away when the graph changes.
   const lastFrameRef = useRef<GraphFrame | null>(null);
-  const [transitionEpic, setTransitionEpic] = useState(epic);
+  const [transitionRootKey, setTransitionRootKey] = useState(rootKey);
   const [transition, setTransition] = useState<GraphTransition | null>(null);
 
-  if (epic !== transitionEpic) {
+  if (rootKey !== transitionRootKey) {
     // Set while rendering, so the new graph's first paint is already animated.
-    setTransitionEpic(epic);
+    setTransitionRootKey(rootKey);
     setTransition(
       animateGraphChanges
         ? createTransition(lastFrameRef.current, layout)
@@ -343,7 +355,7 @@ export default function Graph({ epic, loading = false }: GraphProps) {
   const zoom = useZoom<SVGSVGElement>({
     contentWidth: layout.width,
     contentHeight: layout.height,
-    resetKey: epic,
+    resetKey: rootKey,
     // Ease to the new graph as the old one unwinds.
     resetDuration: transition?.exit?.plan.endMs ?? 0,
   });
@@ -535,12 +547,13 @@ export default function Graph({ epic, loading = false }: GraphProps) {
         isMeasuring: true,
         issueData: {
           id: data.id,
+          displayId: data.displayId,
           title: data.title,
           body: data.body || "",
           htmlUrl: data.htmlUrl,
           assignees: data.assignees || [],
           estimate: data.estimate == null ? undefined : String(data.estimate),
-          pipelineName: data.pipelineName,
+          status: data.status,
         },
         position: { x: -9999, y: -9999 },
         anchor: { x: svgRect.left + x, y: svgRect.top + y },
@@ -581,16 +594,16 @@ export default function Graph({ epic, loading = false }: GraphProps) {
           ...link,
           key: getEdgeKey(link.sourceId, link.targetId),
           geometry: getCachedEdgeGeometry(link, displayLayout),
-          startColor: getNodeColor(source.data, pipelineColors, colorMap),
+          startColor: getNodeColor(source.data, statusColors, colorMap),
           endColor: getArrowEndColor(
             source.data,
             target.data,
-            pipelineColors,
+            statusColors,
             colorMap,
           ),
         };
       }),
-    [displayLayout, pipelineColors, colorMap],
+    [displayLayout, statusColors, colorMap],
   );
 
   // Dragged nodes are drawn last, so they pass over the others.
@@ -715,8 +728,9 @@ export default function Graph({ epic, loading = false }: GraphProps) {
             <ExitingGraph
               frame={transition.exit.frame}
               plan={transition.exit.plan}
-              pipelineColors={pipelineColors}
-              sprintOutlineColor={additionalColors["Selected sprint"]}
+              statusColors={statusColors}
+              chosenIterationOutlineColor={chosenIterationOutlineColor}
+              statusAbbreviations={statusAbbreviations}
               showIssueDetails={!!showIssueDetails}
               showIssueEstimates={!!showIssueEstimates}
               showIssueSprints={!!showIssueSprints}
@@ -787,9 +801,10 @@ export default function Graph({ epic, loading = false }: GraphProps) {
                     y={y}
                     rectWidth={dims.rectWidth}
                     rectHeight={dims.rectHeight}
-                    fill={getNodeColor(data, pipelineColors, colorMap)}
-                    textColor={getNodeTextColor(data, pipelineColors, colorMap)}
-                    sprintOutlineColor={additionalColors["Selected sprint"]}
+                    fill={getNodeColor(data, statusColors, colorMap)}
+                    textColor={getNodeTextColor(data, statusColors, colorMap)}
+                    chosenIterationOutlineColor={chosenIterationOutlineColor}
+                    statusAbbreviations={statusAbbreviations}
                     opacity={
                       relatedIds && !relatedIds.has(id)
                         ? FADED_OPACITY

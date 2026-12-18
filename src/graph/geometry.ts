@@ -3,7 +3,7 @@ import { line as d3Line, curveCatmullRom } from "d3";
 import type {
   GraphDimensions,
   GraphNodeData,
-  PipelineColors,
+  StatusColors,
   Point,
 } from "./types";
 
@@ -11,10 +11,10 @@ type ColorMap = Map<string, string>;
 
 export function getNodeColor(
   data: GraphNodeData,
-  pipelineColors: PipelineColors,
+  statusColors: StatusColors,
   colorMap: ColorMap,
 ): string | undefined {
-  return pipelineColors[data.pipelineName] || colorMap.get(data.id);
+  return statusColors[data.status] || colorMap.get(data.id);
 }
 
 function getRelativeLuminance(hex: string) {
@@ -35,23 +35,23 @@ export function getContrastingTextColor(bgColor: string | undefined) {
 
 export function getNodeTextColor(
   data: GraphNodeData,
-  pipelineColors: PipelineColors,
+  statusColors: StatusColors,
   colorMap: ColorMap,
 ) {
-  return getContrastingTextColor(getNodeColor(data, pipelineColors, colorMap));
+  return getContrastingTextColor(getNodeColor(data, statusColors, colorMap));
 }
 
 export function getArrowEndColor(
   source: GraphNodeData,
   target: GraphNodeData,
-  pipelineColors: PipelineColors,
+  statusColors: StatusColors,
   colorMap: ColorMap,
 ) {
-  if (!source.isNonEpicIssue && target.isNonEpicIssue) {
+  if (!source.isExternal && target.isExternal) {
     return "tomato";
   }
 
-  return getNodeColor(target, pipelineColors, colorMap);
+  return getNodeColor(target, statusColors, colorMap);
 }
 
 /**
@@ -141,18 +141,25 @@ export function getGraphDimensions(appSettings: {
   };
 }
 
-export function getCombinedSprints(
-  sprints: readonly string[] | undefined | null,
+/**
+ * The iterations' names, shortened when they share a first part, e.g.
+ * "Sprint 12, 13" for "Sprint 12" and "Sprint 13".
+ */
+export function getCombinedIterations(
+  iterations: readonly string[] | undefined | null,
 ) {
-  if (!sprints || sprints.length === 0) {
+  if (!iterations || iterations.length === 0) {
     return "";
   }
 
-  // Assume each sprint name begins "Sprint".
-  return (
-    "Sprint " +
-    sprints.map((sprint) => sprint.replace("Sprint ", "")).join(", ")
-  );
+  const parts = iterations.map((name) => name.match(/^(.*\S)\s+(\S+)$/));
+  const prefix = parts[0]?.[1];
+
+  if (prefix === undefined || parts.some((part) => part?.[1] !== prefix)) {
+    return iterations.join(", ");
+  }
+
+  return `${prefix} ${parts.map((part) => part![2]).join(", ")}`;
 }
 
 const edgeLine = d3Line<Point>()

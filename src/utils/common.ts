@@ -98,3 +98,8 @@ export function deepEquals(obj1: unknown, obj2: unknown): boolean {
   // If all checks pass, the objects are deeply equal
   return true;
 }
+
+/** The text with its first letter in upper case, e.g. for a provider's term. */
+export function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

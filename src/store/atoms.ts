@@ -2,18 +2,22 @@ import { atom, createStore, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { withUndo } from "jotai-history";
 import { appSettingDefaults } from "../constants";
-import {
-  additionalColorDefaults,
-  pipelineColorDefaults,
-} from "../graph/constants";
+import { additionalColorDefaults } from "../graph/constants";
 import { atomWithParameterPersistence, atomWithQueryParameter } from "./utils";
 import { toFixedDecimalPlaces } from "../graph/geometry";
+import {
+  DEFAULT_PROVIDER_ID,
+  getProviderMeta,
+  isProviderId,
+  providerMetas,
+} from "../providers/meta";
+import type { ProviderId } from "../providers/types";
 import type {
   AppSettings,
   CoordinateOverrides,
   GraphData,
   GraphNodeData,
-  PipelineColors,
+  StatusColors,
 } from "../graph/types";
 
 export const PANES = {
@@ -30,7 +34,7 @@ export const store = createStore();
 export const activePaneAtom = atom<Pane>(PANES.NONE);
 
 // Issues removed from the graph by each filter.
-export const nonEpicIssuesAtom = atom<readonly GraphNodeData[] | undefined>(
+export const externalIssuesAtom = atom<readonly GraphNodeData[] | undefined>(
   undefined,
 );
 export const selfContainedIssuesAtom = atom<
@@ -40,9 +44,41 @@ export const hiddenIssuesAtom = atom<readonly GraphNodeData[] | undefined>(
   undefined,
 );
 
-export const APIKeyAtom = atomWithStorage("zenhubAPIKey", "", undefined, {
-  getOnInit: true,
-});
+// --- Provider ---
+
+/** The service issues are graphed from. */
+export const providerIdAtom = atomWithParameterPersistence<ProviderId>(
+  "source",
+  DEFAULT_PROVIDER_ID,
+  {
+    bootstrapOptions: {
+      parse: (id) => (isProviderId(id) ? id : DEFAULT_PROVIDER_ID),
+    },
+  },
+);
+
+export const providerMetaAtom = atom((get) =>
+  getProviderMeta(get(providerIdAtom)),
+);
+
+/** Each provider's API key, kept in local storage. */
+const apiKeyAtoms = Object.fromEntries(
+  Object.values(providerMetas).map(({ id, auth }) => [
+    id,
+    atomWithStorage(auth.storageKey, "", undefined, { getOnInit: true }),
+  ]),
+) as Record<ProviderId, ReturnType<typeof atomWithStorage<string>>>;
+
+/** The provider's API key, for its client. */
+export function getAPIKey(providerId: ProviderId) {
+  return store.get(apiKeyAtoms[providerId]);
+}
+
+/** The current provider's API key. */
+export const APIKeyAtom = atom(
+  (get) => get(apiKeyAtoms[get(providerIdAtom)]),
+  (get, set, APIKey: string) => set(apiKeyAtoms[get(providerIdAtom)], APIKey),
+);
 
 export type ColorModePreference = "light" | "dark" | "system";
 
@@ -69,22 +105,60 @@ export const appSettingsAtom = atomWithParameterPersistence<AppSettings>(
   },
 );
 
-// Workspace should not really be persisted to local storage, but we'll keep it persistent for convenience.
-export const workspaceAtom = atomWithParameterPersistence("workspace", "");
+// --- Scope: which graph to show (see `GraphScope`) ---
+// The query parameters keep the names they had before there were other
+// providers, so that links still work.
 
-export const epicAtom = atomWithQueryParameter<number | "">("epic", "", {
-  // An epic that isn't a number, e.g. from a mistyped URL, is no epic.
-  parse: (v) => {
-    const epic = parseInt(v, 10);
-    return Number.isFinite(epic) ? epic : "";
-  },
+/**
+ * Where issues are organised, e.g. a Zenhub workspace name. It shouldn't
+ * really be persisted to local storage, but it's kept for convenience.
+ */
+export const containerAtom = atomWithParameterPersistence("workspace", "");
+
+/** The issue whose graph is shown, e.g. a Zenhub epic's number. */
+export const rootAtom = atomWithQueryParameter("epic", "", {
+  parse: (root) => root.trim(),
 });
 
-export const sprintAtom = atomWithQueryParameter("sprint", "");
+/** The iteration whose issues are outlined, e.g. a Zenhub sprint name. */
+export const iterationAtom = atomWithQueryParameter("sprint", "");
 
-export const pipelineColorsAtom = atomWithParameterPersistence<PipelineColors>(
+/** The root issue's title, as the provider's picker found it. */
+export const rootIssueTitleAtom = atom<string | null>(null);
+
+/**
+ * Says whose graph is chosen, e.g. which epic's, to tell graphs apart: a
+ * graph switching to another root issue's is animated, and has its own
+ * saved positions and zoom. The iteration only changes which issues are
+ * outlined, so it's the same graph.
+ */
+export const rootKeyAtom = atom((get) =>
+  JSON.stringify([get(providerIdAtom), get(rootAtom)]),
+);
+
+// --- Statuses ---
+
+/**
+ * Status colours, by status. The query parameter and storage key keep the
+ * names they had before there were other providers.
+ */
+export const statusColorsAtom = atomWithParameterPersistence<StatusColors>(
   "pipelineColors",
-  pipelineColorDefaults,
+  // Only Zenhub has had status colours so far.
+  providerMetas.zenhub.defaultStatusColors,
+  {
+    bootstrapOptions: {
+      isObject: true,
+    },
+  },
+);
+
+/** The statuses whose issues are hidden. */
+export const hiddenStatusesAtom = atomWithParameterPersistence<
+  Record<string, boolean>
+>(
+  "pipelineHidden",
+  {},
   {
     bootstrapOptions: {
       isObject: true,
@@ -100,18 +174,18 @@ export const additionalColorsAtom = atomWithParameterPersistence<
   },
 });
 
-// TODO: Merge pipelineColors and pipelineHidden if more pipeline settings are added?
-export const pipelineHiddenAtom = atomWithParameterPersistence<
-  Record<string, boolean>
->(
-  "pipelineHidden",
-  {},
-  {
-    bootstrapOptions: {
-      isObject: true,
-    },
-  },
-);
+// --- Layout ---
+
+function getBootstrapLayoutStorageKey() {
+  const url = new URL(window.location.href);
+
+  // By now the root issue should be set. If not, bail out.
+  const root = url.searchParams.get("epic");
+  if (!root) return null;
+
+  const providerId = url.searchParams.get("source") ?? DEFAULT_PROVIDER_ID;
+  return getProviderMeta(providerId).getLayoutStorageKey(root);
+}
 
 // Null once the layout has been reset.
 export const coordinateOverridesAtom =
@@ -121,36 +195,28 @@ export const coordinateOverridesAtom =
     {
       bootstrapOptions: {
         isObject: true,
-        getLocalStorageKey: () => {
-          const url = new URL(window.location.href);
-
-          // By now the epic should be set. If not, bail out.
-          const epic = url.searchParams.get("epic");
-          if (!epic) return null;
-
-          return `coordinateOverrides-${epic}`;
-        },
+        getLocalStorageKey: getBootstrapLayoutStorageKey,
         toLocalStorageValue: (coordinateOverrides) => {
           if (!coordinateOverrides) return null;
 
           const url = new URL(window.location.href);
 
-          // By now the epic should be set. If not, bail out.
-          const epic = url.searchParams.get("epic");
-          if (!epic) return null;
+          // By now the root issue should be set. If not, bail out.
+          const root = url.searchParams.get("epic");
+          if (!root) return null;
 
           return coordinateOverridesToLocalStorageValue(
             coordinateOverrides,
-            epic,
+            root,
           );
         },
       },
       runtimeOptions: {
         getLocalStorageKey: (get) => {
-          const epic = get(epicAtom);
-          if (!epic) return null;
+          const root = get(rootAtom);
+          if (!root) return null;
 
-          return `coordinateOverrides-${epic}`;
+          return get(providerMetaAtom).getLayoutStorageKey(root);
         },
       },
     },
@@ -163,7 +229,8 @@ export const undoCoordinateOverridesAtom = withUndo(
   100,
 );
 
-// Legacy coordinate overrides were kept for all epics together, by epic number.
+// Legacy coordinate overrides were kept for all Zenhub epics together, by epic
+// number. Only Zenhub's graphs were laid out then.
 type LegacyCoordinateOverrides = Record<
   string,
   Record<string, { x: number | string; y: number | string }>
@@ -214,7 +281,7 @@ function coordinateOverridesToLocalStorageValue(
   return coordinateOverrides as CoordinateOverrides;
 }
 
-// The graph as shown, including dependency edits not yet applied to Zenhub.
+// The graph as shown, including dependency edits not yet applied.
 export const currentGraphDataAtom = atom<GraphData | undefined>(undefined);
 // Last-known persisted dependency state for the currently loaded graph.
 // In-memory only (not persisted to localStorage).
@@ -230,12 +297,13 @@ export const selectedIssueCountAtom = atom(0);
 
 export interface IssueData {
   id: string;
+  displayId: string;
   title: string;
   body: string;
   htmlUrl: string;
   assignees: readonly string[];
   estimate?: string;
-  pipelineName: string;
+  status: string;
 }
 
 export interface IssuePreviewPopupAtom {
