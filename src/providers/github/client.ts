@@ -13,29 +13,39 @@ import { getAPIKey } from "../../store/atoms";
 
 const DEFAULT_ENDPOINT_URL = "https://api.github.com/graphql";
 
-let client: Client | undefined;
+/** The client, and the token it was made with. */
+let current: { client: Client; token: string } | undefined;
 
 /**
  * Clears the cached responses. They're only kept in memory, by urql's
  * document cache, which also drops those with issues a mutation changes.
  */
 export async function clearCache() {
-  client = undefined;
+  current = undefined;
 }
 
-/** The client, made when first needed. */
+/**
+ * The client, made when first needed, and again when the token changes, as
+ * what's cached was fetched with the token before, which could see other
+ * things, or be another user's.
+ */
 export function getClient() {
-  client ??= createClient({
-    url: import.meta.env.VITE_GITHUB_ENDPOINT_URL || DEFAULT_ENDPOINT_URL,
-    exchanges: [cacheExchange, fetchExchange],
-    fetchOptions: () => {
-      const token = getAPIKey("github");
+  const token = getAPIKey("github") ?? "";
 
-      return token ? { headers: { Authorization: `Bearer ${token}` } } : {};
-    },
-  });
+  if (current?.token !== token) {
+    current = {
+      token,
+      client: createClient({
+        url: import.meta.env.VITE_GITHUB_ENDPOINT_URL || DEFAULT_ENDPOINT_URL,
+        exchanges: [cacheExchange, fetchExchange],
+        fetchOptions: token
+          ? { headers: { Authorization: `Bearer ${token}` } }
+          : {},
+      }),
+    };
+  }
 
-  return client;
+  return current.client;
 }
 
 // The errors GitHub gives, alongside the rest of the data, for what isn't

@@ -1,10 +1,35 @@
 import { describe, expect, it, vi } from "vitest";
 import { CombinedError } from "urql";
 
-// The client uses the store, which needs a browser.
-vi.mock("../../../store/atoms", () => ({ getAPIKey: () => "token" }));
+const { getAPIKey } = vi.hoisted(() => ({ getAPIKey: vi.fn(() => "token") }));
 
-import { isMissingDataError } from "../client";
+// The client uses the store, which needs a browser.
+vi.mock("../../../store/atoms", () => ({ getAPIKey }));
+
+import { clearCache, getClient, isMissingDataError } from "../client";
+
+describe("getClient", () => {
+  it("is made again, without what was cached, when the token changes", async () => {
+    await clearCache();
+    getAPIKey.mockReturnValue("token");
+    const client = getClient();
+
+    expect(getClient()).toBe(client);
+
+    getAPIKey.mockReturnValue("other token");
+    const otherClient = getClient();
+
+    expect(otherClient).not.toBe(client);
+    expect(getClient()).toBe(otherClient);
+  });
+
+  it("is made again once the cache is cleared", async () => {
+    const client = getClient();
+    await clearCache();
+
+    expect(getClient()).not.toBe(client);
+  });
+});
 
 /** An error as GitHub gives it, with its type beside the message. */
 const githubError = (type: string) => ({
