@@ -14,8 +14,6 @@ import {
   Box,
   Button,
   Container,
-  FormControl,
-  Heading,
   HStack,
   Menu,
   MenuButton,
@@ -55,18 +53,16 @@ import {
   hiddenIssuesAtom,
   PANES,
   type Pane,
-  providerIdAtom,
   rootIssueTitleAtom,
   selfContainedIssuesAtom,
-  switchProviderAtom,
 } from "../../store/atoms";
 import { copyPNG, downloadSVG } from "../../utils/svg";
 import {
   applyPendingDependencyOps,
   computePendingDependencyOps,
 } from "../../data/dependency-changes";
-import { providers, useProvider } from "../../providers";
-import { isProviderId } from "../../providers/meta";
+import { useProvider } from "../../providers";
+import ProviderMenu from "./ProviderMenu";
 import type { Option } from "../ScopePicker/options";
 import type { AppAuthentication, AppPanel } from "../../app-types";
 import type { GraphData, GraphNodeData } from "../../graph/types";
@@ -263,16 +259,9 @@ export default function Header({
           <Container py={{ base: "4", lg: "5" }} maxW="100%">
             <Wrap justify="space-between" overflow="visible">
               <WrapItem alignItems="center">
-                <Heading
-                  as="h4"
-                  size="md"
-                  title={`${provider.name} Dependency Graph`}
-                >
-                  ZDG
-                </Heading>
+                <ProviderMenu />
               </WrapItem>
               <HStack>
-                <ProviderSelect />
                 <provider.ScopePicker />
               </HStack>
               <WrapItem
@@ -586,38 +575,5 @@ function FindIssueModal({
         </ModalBody>
       </ModalContent>
     </Modal>
-  );
-}
-
-/**
- * Chooses the service to graph issues from. Only shown when there's a choice.
- */
-function ProviderSelect() {
-  const providerId = useAtomValue(providerIdAtom);
-  const switchProvider = useSetAtom(switchProviderAtom);
-
-  const options: Option[] = Object.values(providers).map(({ id, name }) => ({
-    label: name,
-    value: id,
-  }));
-
-  if (options.length < 2) {
-    return null;
-  }
-
-  return (
-    <FormControl>
-      <Box w="140px">
-        <Select
-          options={options}
-          value={options.find(({ value }) => value === providerId)}
-          onChange={(option) => {
-            if (!option || !isProviderId(option.value)) return;
-
-            switchProvider(option.value);
-          }}
-        />
-      </Box>
-    </FormControl>
   );
 }
