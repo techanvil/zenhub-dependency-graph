@@ -176,13 +176,14 @@ export function useDependencyEdit({
         svg!.removeEventListener("pointermove", onPointerMove);
         svg!.removeEventListener("pointerup", onPointerUp);
         svg!.removeEventListener("pointercancel", onPointerUp);
+        svg!.removeEventListener("lostpointercapture", onPointerUp);
 
         isEditDraggingRef.current = false;
         setDrag(null);
         hideEdgeUi();
 
         onEnd(
-          upEvent.type === "pointercancel" ? null : current.dropTargetId,
+          upEvent.type === "pointerup" ? current.dropTargetId : null,
           upEvent.ctrlKey,
         );
       }
@@ -190,6 +191,7 @@ export function useDependencyEdit({
       svg.addEventListener("pointermove", onPointerMove);
       svg.addEventListener("pointerup", onPointerUp);
       svg.addEventListener("pointercancel", onPointerUp);
+      svg.addEventListener("lostpointercapture", onPointerUp);
     },
     [svgRef, viewportRef, layoutRef, hideEdgeUi],
   );

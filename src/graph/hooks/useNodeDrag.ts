@@ -70,7 +70,11 @@ export function useNodeDrag({
       // Don't start a lasso as well.
       event.stopPropagation();
 
-      const element = event.currentTarget;
+      // Capture on the svg rather than the node: the node is moved to the end
+      // of the list to draw on top, and moving an element releases capture.
+      const svg = event.currentTarget.ownerSVGElement;
+      if (!svg) return;
+
       const viewport = viewportRef.current;
       const [startX, startY] = pointer(event.nativeEvent, viewport);
       const selectedIds = selectedIdsRef.current;
@@ -79,7 +83,7 @@ export function useNodeDrag({
         ? selectedIds
         : new Set([id]);
 
-      element.setPointerCapture(event.pointerId);
+      svg.setPointerCapture(event.pointerId);
 
       let offset = { dx: 0, dy: 0 };
       let hasMoved = false;
@@ -97,10 +101,13 @@ export function useNodeDrag({
         setDrag({ ids, ...offset, anchorId: id, isSelectionDrag });
       }
 
+      // Losing capture (e.g. to the browser) ends the drag too, rather than
+      // leaving it stuck.
       function onPointerUp() {
-        element.removeEventListener("pointermove", onPointerMove);
-        element.removeEventListener("pointerup", onPointerUp);
-        element.removeEventListener("pointercancel", onPointerUp);
+        svg!.removeEventListener("pointermove", onPointerMove);
+        svg!.removeEventListener("pointerup", onPointerUp);
+        svg!.removeEventListener("pointercancel", onPointerUp);
+        svg!.removeEventListener("lostpointercapture", onPointerUp);
 
         isDraggingRef.current = false;
         setDrag(null);
@@ -131,9 +138,10 @@ export function useNodeDrag({
         onEnd(positions);
       }
 
-      element.addEventListener("pointermove", onPointerMove);
-      element.addEventListener("pointerup", onPointerUp);
-      element.addEventListener("pointercancel", onPointerUp);
+      svg.addEventListener("pointermove", onPointerMove);
+      svg.addEventListener("pointerup", onPointerUp);
+      svg.addEventListener("pointercancel", onPointerUp);
+      svg.addEventListener("lostpointercapture", onPointerUp);
     },
     [viewportRef, layoutRef, selectedIdsRef],
   );

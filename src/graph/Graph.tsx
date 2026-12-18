@@ -537,7 +537,11 @@ export default function Graph() {
           height: "100%",
           display: "block",
           userSelect: "none",
+          // Pointer drags are ours, not the browser's to scroll with.
+          touchAction: "none",
         }}
+        // Stop the browser dragging issue links, which would cancel our drag.
+        onDragStart={(event) => event.preventDefault()}
         className={ctrlDown ? "zdg-dependency-edit-mode" : undefined}
         onPointerDown={lasso.onBackgroundPointerDown}
       >

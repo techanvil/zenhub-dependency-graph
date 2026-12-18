@@ -139,6 +139,7 @@ export function useLasso({ viewportRef, layoutRef, onStart }: UseLassoOptions) {
         svg.removeEventListener("pointermove", onPointerMove);
         svg.removeEventListener("pointerup", onPointerUp);
         svg.removeEventListener("pointercancel", onPointerUp);
+        svg.removeEventListener("lostpointercapture", onPointerUp);
 
         isLassoingRef.current = false;
         // From now on the box fits the selected nodes.
@@ -148,6 +149,7 @@ export function useLasso({ viewportRef, layoutRef, onStart }: UseLassoOptions) {
       svg.addEventListener("pointermove", onPointerMove);
       svg.addEventListener("pointerup", onPointerUp);
       svg.addEventListener("pointercancel", onPointerUp);
+      svg.addEventListener("lostpointercapture", onPointerUp);
     },
     [viewportRef, layoutRef, clearSelection, onStart],
   );
