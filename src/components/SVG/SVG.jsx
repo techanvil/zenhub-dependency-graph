@@ -22,6 +22,7 @@ import {
  * Internal dependencies
  */
 import {
+  isAncestorOfNode,
   removeNonEpicIssues,
   removeSelfContainedIssues,
   removePipelineIssues,
@@ -82,9 +83,9 @@ function filterGraphData(
   filtered.baseline = cloneGraphData(graphData);
 
   filtered.current = cloneGraphData(graphData);
-  filtered.droppedEditCount = pendingEdges
+  filtered.droppedEdits = pendingEdges
     ? replayPendingEdges(filtered.current, pendingEdges)
-    : 0;
+    : [];
 
   return filtered;
 }
@@ -134,38 +135,74 @@ function getPendingEdges() {
 }
 
 /**
- * Makes unapplied edits again on a newly filtered graph. Returns how many
- * couldn't be, because they involve issues it no longer shows.
+ * Makes unapplied edits again on a newly filtered graph. Returns those that
+ * couldn't be, because they involve issues it no longer shows, or because
+ * issues it now shows would make them form a cycle.
  */
 function replayPendingEdges(graphData, { creates, deletes }) {
   const nodesById = new Map(graphData.map((node) => [node.id, node]));
-  let dropped = 0;
+  const dropped = [];
 
-  creates.forEach(({ sourceId, targetId }) => {
-    const target = nodesById.get(targetId);
-
-    if (!target || !nodesById.has(sourceId)) {
-      dropped++;
-      return;
-    }
-
-    if (!target.parentIds.includes(sourceId)) {
-      target.parentIds = [...target.parentIds, sourceId];
-    }
-  });
-
+  // Deletes first, so that a create isn't dropped for a cycle they'd break.
   deletes.forEach(({ sourceId, targetId }) => {
     const target = nodesById.get(targetId);
 
     if (!target || !nodesById.has(sourceId)) {
-      dropped++;
+      dropped.push({ kind: "delete", sourceId, targetId, reason: "hidden" });
       return;
     }
 
     target.parentIds = target.parentIds.filter((id) => id !== sourceId);
   });
 
+  creates.forEach(({ sourceId, targetId }) => {
+    const target = nodesById.get(targetId);
+
+    if (!target || !nodesById.has(sourceId)) {
+      dropped.push({ kind: "create", sourceId, targetId, reason: "hidden" });
+      return;
+    }
+
+    if (target.parentIds.includes(sourceId)) {
+      return;
+    }
+
+    // The edit was checked against the graph as it was filtered then, which
+    // may have hidden a path from the target back to the source.
+    if (isAncestorOfNode(sourceId, targetId, graphData)) {
+      dropped.push({ kind: "create", sourceId, targetId, reason: "cycle" });
+      return;
+    }
+
+    target.parentIds = [...target.parentIds, sourceId];
+  });
+
   return dropped;
+}
+
+/**
+ * Says which unapplied edits were dropped, and why. Pending changes are
+ * worked out from the graph, not kept as edits, so other changes made with
+ * a dropped one (e.g. the removal half of a retarget) are kept: naming each
+ * one lets the user see what's left.
+ */
+function DroppedEditsDescription({ dropped }) {
+  return (
+    <>
+      <Box as="ul" pl="4">
+        {dropped.map(({ kind, sourceId, targetId, reason }) => (
+          <li key={`${kind}:${sourceId}->${targetId}`}>
+            {kind === "create" ? "Adding" : "Removing"} #{sourceId} blocks #
+            {targetId}:{" "}
+            {reason === "cycle"
+              ? "it would make a cycle with dependencies now shown"
+              : "it involves an issue that's now hidden"}
+          </li>
+        ))}
+      </Box>
+      <Text mt="1">Other pending changes are kept.</Text>
+    </>
+  );
 }
 
 export default function SVG() {
@@ -205,6 +242,11 @@ export default function SVG() {
 
   // The data as fetched, before filtering.
   const fetchedRef = useRef(null);
+  // The graph being fetched, and the unapplied edits to make again on it. Kept
+  // until the fetch finishes, so a fetch that replaces it (e.g. for a quick
+  // second settings change) still has the edits, which the graph no longer
+  // has a baseline to work out from.
+  const fetchingRef = useRef(null);
 
   const toast = useToast();
 
@@ -218,12 +260,12 @@ export default function SVG() {
         pendingEdges,
       );
 
-      if (filtered.droppedEditCount) {
-        const count = filtered.droppedEditCount;
+      const dropped = filtered.droppedEdits;
+      if (dropped.length) {
+        const count = dropped.length;
         toast({
           title: `Discarded ${count} unapplied dependency change${count === 1 ? "" : "s"}`,
-          description:
-            "They involved issues that are now hidden from the graph.",
+          description: <DroppedEditsDescription dropped={dropped} />,
           status: "warning",
           duration: 8000,
           isClosable: true,
@@ -260,14 +302,22 @@ export default function SVG() {
     // Reloading the same graph, e.g. for a settings change, keeps unapplied
     // dependency edits. They don't carry over to a different graph.
     const graphKey = JSON.stringify([workspace, epic, sprint]);
-    const previous = fetchedRef.current;
-    const pendingEdges = previous?.key === graphKey ? getPendingEdges() : null;
+    let pendingEdges = null;
+    if (fetchedRef.current?.key === graphKey) {
+      pendingEdges = getPendingEdges();
+    } else if (fetchingRef.current?.key === graphKey) {
+      pendingEdges = fetchingRef.current.pendingEdges;
+    }
 
     fetchedRef.current = null;
+    fetchingRef.current = null;
 
     if (isEmpty(APIKey) || isEmpty(workspace) || isEmpty(epic)) {
+      setLoading(false);
       return;
     }
+
+    fetchingRef.current = { key: graphKey, pendingEdges };
 
     setLoading(true);
     // Reset baseline while loading a new graph so pending changes don't leak between epics/workspaces.
@@ -278,6 +328,10 @@ export default function SVG() {
 
     getGraphData(workspace, sprint, epic, { showNonEpicBlockedIssues }, signal)
       .then(({ graphData }) => {
+        if (signal.aborted) {
+          return;
+        }
+        fetchingRef.current = null;
         // The searched-for issue may not be in the new graph.
         setFocusedIssueId(null);
         setGraphEpic(epic);
@@ -285,11 +339,19 @@ export default function SVG() {
       })
       .catch((err) => {
         console.log("getGraphData error", err);
+        // Aborted for another fetch, which takes over the pending edits.
+        if (signal.aborted) {
+          return;
+        }
+        fetchingRef.current = null;
         setGraphEpic(epic);
         setCurrentGraphData([]);
       })
       .finally(() => {
-        setLoading(false);
+        // Otherwise the fetch that replaced this one is still loading.
+        if (!signal.aborted) {
+          setLoading(false);
+        }
       });
 
     return () => controller.abort("getGraphData");
