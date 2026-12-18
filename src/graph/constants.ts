@@ -16,7 +16,7 @@
 // };
 
 // Pastelised colors:
-export const pipelineColorDefaults = {
+export const pipelineColorDefaults: Record<string, string> = {
   Triage: "#f1c1cf",
   Stalled: "#f4c3c2",
   Backlog: "#f8d0c1",
@@ -33,11 +33,11 @@ export const pipelineColorDefaults = {
   Closed: "#7bb255",
 };
 
-export const additionalColorDefaults = {
+export const additionalColorDefaults: Record<string, string> = {
   "Selected sprint": "#00f",
 };
 
-export const pipelineAbbreviations = {
+export const pipelineAbbreviations: Record<string, string> = {
   Triage: "T",
   Stalled: "S",
   Backlog: "B",
@@ -54,8 +54,8 @@ export const pipelineAbbreviations = {
   Closed: "C",
 };
 
-window.zdgDebugInfo = {
-  ...(window.zdgDebugInfo || {}),
+(window as any).zdgDebugInfo = {
+  ...((window as any).zdgDebugInfo || {}),
   pipelineColorDefaults,
   additionalColorDefaults,
   pipelineAbbreviations,

@@ -1,7 +1,7 @@
 import * as d3 from "d3";
 
 import { getCombinedSprints, getNodeTextColor, getRectDimensions } from "./utils";
-import { pipelineAbbreviations } from "./constants";
+import { pipelineAbbreviations } from "../graph/constants";
 
 function getPipelineAbbreviation(node) {
   return (

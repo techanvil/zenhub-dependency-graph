@@ -5,9 +5,9 @@ import { appSettingDefaults } from "../constants";
 import {
   additionalColorDefaults,
   pipelineColorDefaults,
-} from "../d3/constants";
+} from "../graph/constants";
 import { atomWithParameterPersistence, atomWithQueryParameter } from "./utils";
-import { toFixedDecimalPlaces } from "../d3/utils";
+import { toFixedDecimalPlaces } from "../graph/geometry";
 export * from "./atoms-typed";
 
 export const PANES = {

@@ -3,7 +3,7 @@ import {
   getNodeTextColor,
   getRectDimensions,
 } from "./utils.js";
-import { pipelineAbbreviations } from "./constants.js";
+import { pipelineAbbreviations } from "../graph/constants";
 
 function getPipelineAbbreviation(node) {
   return (

@@ -73,7 +73,7 @@ import {
   applyPendingDependencyOps,
   computePendingDependencyOps,
 } from "../../data/dependency-changes";
-import { removeAncestors } from "../../d3";
+import { removeAncestors } from "../../graph/filters";
 import { cloneGraphData } from "../../utils/clone-graph-data";
 
 function pluralise(count, singular, plural) {
