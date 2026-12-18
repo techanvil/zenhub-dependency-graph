@@ -20,7 +20,11 @@ import { selectAndDragState, setupSelectAndDrag } from "./select-and-drag";
 import { setupDependencyEdit } from "./dependency-edit";
 import { store } from "../store/atoms";
 import { focusedIssueIdAtom, issuePreviewPopupAtom } from "../store/atoms";
-import { getContainerAndViewportRects, getSvgRatio } from "./coordinate-utils";
+import {
+  convertSvgToDocumentCoordinates,
+  getContainerAndViewportRects,
+  getSvgRatio,
+} from "./coordinate-utils";
 import { isAncestorOfNode, removeAncestors } from "../graph/filters";
 
 export {
@@ -710,11 +714,13 @@ export const generateGraph = (
         isMeasuring: true,
         issueData,
         position: { x: -9999, y: -9999 },
-        originalX: d.x,
-        originalY: d.y,
-        panZoomInstance: panZoom.instance,
-        dagWidth,
-        dagHeight,
+        anchor: convertSvgToDocumentCoordinates(
+          d.x,
+          d.y,
+          panZoom.instance,
+          dagWidth,
+          dagHeight,
+        ),
       });
     });
 
