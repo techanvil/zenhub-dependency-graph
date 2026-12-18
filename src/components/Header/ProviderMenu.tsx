@@ -20,7 +20,7 @@ import { providers } from "../../providers";
 import { isProviderId } from "../../providers/meta";
 import { providerIdAtom, switchProviderAtom } from "../../store/atoms";
 
-const APP_NAME = "Issue Dependency Graph";
+const APP_NAME = "Epigraph";
 
 /**
  * Four issues: one blocking two, which both block the last. The favicon

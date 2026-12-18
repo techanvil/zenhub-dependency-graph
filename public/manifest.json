@@ -1,6 +1,6 @@
 {
-  "short_name": "IDG",
-  "name": "Issue Dependency Graph",
+  "short_name": "Epigraph",
+  "name": "Epigraph: the epic dependency graph",
   "icons": [
     {
       "src": "favicon.ico",
