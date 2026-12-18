@@ -52,16 +52,28 @@ export const EdgeLine = memo(function EdgeLine({
   geometry,
   opacity,
   hidden,
-}: Omit<EdgeProps, "startColor" | "endColor">) {
+  animationClassName,
+  animationStyle,
+}: Omit<EdgeProps, "startColor" | "endColor"> & {
+  /** Draws or retracts the line, its length taken as 1 for the dashes. */
+  animationClassName?: string;
+  animationStyle?: React.CSSProperties;
+}) {
   return (
     <path
-      className="zdg-line"
+      className={
+        animationClassName ? `zdg-line ${animationClassName}` : "zdg-line"
+      }
       d={geometry.d}
       fill="none"
       strokeWidth={3}
       stroke={`url(#${getGradientId(sourceId, targetId)})`}
       opacity={opacity}
-      style={hidden ? { visibility: "hidden" } : undefined}
+      pathLength={animationClassName ? 1 : undefined}
+      style={{
+        ...animationStyle,
+        ...(hidden ? { visibility: "hidden" } : undefined),
+      }}
     />
   );
 });

@@ -37,6 +37,7 @@ export interface AppSettings {
   showNonEpicBlockedIssues: boolean;
   showIssuePreviews: boolean;
   highlightRelatedIssues: boolean;
+  animateGraphChanges: boolean;
   includeBackgroundWhenExporting: boolean;
 }
 
