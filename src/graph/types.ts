@@ -24,16 +24,20 @@ export type CoordinateOverrides = Record<string, Point>;
 
 export type PipelineColors = Record<string, string>;
 
+// See `appSettingDefaults` in src/constants.js.
 export interface AppSettings {
   snapToGrid: boolean;
   showGrid: boolean;
   showIssueDetails: boolean;
+  showNonEpicIssues: boolean;
+  showSelfContainedIssues: boolean;
   showIssueEstimates: boolean;
   showIssueSprints: boolean;
   showAncestorDependencies: boolean;
+  showNonEpicBlockedIssues: boolean;
   showIssuePreviews: boolean;
   highlightRelatedIssues: boolean;
-  [key: string]: unknown;
+  includeBackgroundWhenExporting: boolean;
 }
 
 export interface GraphDimensions {

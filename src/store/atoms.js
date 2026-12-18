@@ -25,19 +25,6 @@ export const nonEpicIssuesAtom = atom();
 export const selfContainedIssuesAtom = atom();
 export const hiddenIssuesAtom = atom();
 
-// Issue the user has searched for. Setting it pans the graph to that issue and
-// highlights it; null clears the highlight.
-export const focusedIssueIdAtom = atom(null);
-
-// Number of issues currently lassooed on the graph. In-memory only, as the
-// selection is cleared whenever the graph is re-rendered.
-export const selectedIssueCountAtom = atom(0);
-
-export const currentGraphDataAtom = atom();
-// Last-known persisted dependency state for the currently loaded graph.
-// In-memory only (not persisted to localStorage).
-export const baselineGraphDataAtom = atom();
-
 export const APIKeyAtom = atomWithStorage("zenhubAPIKey", "", undefined, {
   getOnInit: true,
 });
@@ -49,6 +36,7 @@ export const colorModePreferenceAtom = atomWithStorage(
   { getOnInit: true },
 );
 
+/** @type {import("./atoms-typed").ValueAtom<import("../graph/types").AppSettings>} */
 export const appSettingsAtom = atomWithParameterPersistence(
   "appSettings",
   {}, // Initial value.
@@ -66,12 +54,14 @@ export const appSettingsAtom = atomWithParameterPersistence(
 // Workspace should not really be persisted to local storage, but we'll keep it persistent for convenience.
 export const workspaceAtom = atomWithParameterPersistence("workspace", "");
 
+/** @type {import("./atoms-typed").ValueAtom<number | "">} */
 export const epicAtom = atomWithQueryParameter("epic", "", {
   parse: (v) => parseInt(v, 10),
 });
 
 export const sprintAtom = atomWithQueryParameter("sprint", "");
 
+/** @type {import("./atoms-typed").ValueAtom<Record<string, string>>} */
 export const pipelineColorsAtom = atomWithParameterPersistence(
   "pipelineColors",
   pipelineColorDefaults,
@@ -82,6 +72,7 @@ export const pipelineColorsAtom = atomWithParameterPersistence(
   },
 );
 
+/** @type {import("./atoms-typed").ValueAtom<Record<string, string>>} */
 export const additionalColorsAtom = atomWithParameterPersistence(
   "additionalColors",
   additionalColorDefaults,
@@ -103,6 +94,7 @@ export const pipelineHiddenAtom = atomWithParameterPersistence(
   },
 );
 
+/** @type {import("./atoms-typed").ValueAtom<import("../graph/types").CoordinateOverrides>} */
 export const coordinateOverridesAtom = atomWithParameterPersistence(
   "coordinateOverrides",
   {},

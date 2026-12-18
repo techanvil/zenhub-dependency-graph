@@ -39,12 +39,7 @@ import { getSelectionRect, useLasso, type Rect } from "./hooks/useLasso";
 import { useNodeDrag, type NodeDrag } from "./hooks/useNodeDrag";
 import { useDependencyEdit } from "./hooks/useDependencyEdit";
 import { EditOverlay, EditUnderlay } from "./DependencyEditLayers";
-import type {
-  AppSettings,
-  CoordinateOverrides,
-  GraphNodeData,
-  PipelineColors,
-} from "./types";
+import type { CoordinateOverrides, GraphNodeData } from "./types";
 
 // Grace period before hiding a node's info icon once the pointer leaves it, so
 // that briefly straying off the node on the way to the icon doesn't hide it.
@@ -184,23 +179,16 @@ function getSelectionOutline(
 }
 
 export default function Graph() {
-  const graphData =
-    (useAtomValue(currentGraphDataAtom) as GraphNodeData[] | undefined) ??
-    emptyGraphData;
-  const appSettings = useAtomValue(appSettingsAtom) as AppSettings;
-  const pipelineColors = useAtomValue(pipelineColorsAtom) as PipelineColors;
-  const additionalColors = useAtomValue(additionalColorsAtom) as Record<
-    string,
-    string
-  >;
+  const graphData = useAtomValue(currentGraphDataAtom) ?? emptyGraphData;
+  const appSettings = useAtomValue(appSettingsAtom);
+  const pipelineColors = useAtomValue(pipelineColorsAtom);
+  const additionalColors = useAtomValue(additionalColorsAtom);
   const epic = useAtomValue(epicAtom);
-  const coordinateOverrides = useAtomValue(
-    coordinateOverridesAtom,
-  ) as CoordinateOverrides;
+  const coordinateOverrides = useAtomValue(coordinateOverridesAtom);
   const saveCoordinateOverrides = useSetAtom(coordinateOverridesAtom);
   const setCurrentGraphData = useSetAtom(currentGraphDataAtom);
   const setSelectedIssueCount = useSetAtom(selectedIssueCountAtom);
-  const focusedIssueId = useAtomValue(focusedIssueIdAtom) as string | null;
+  const focusedIssueId = useAtomValue(focusedIssueIdAtom);
   const popupState = useAtomValue(issuePreviewPopupAtom);
 
   const {
