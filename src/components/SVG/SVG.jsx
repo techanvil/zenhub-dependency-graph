@@ -22,7 +22,6 @@ import {
  * Internal dependencies
  */
 import {
-  removeAncestors,
   removeNonEpicIssues,
   removeSelfContainedIssues,
   removePipelineIssues,
@@ -56,7 +55,7 @@ import { cloneGraphData } from "../../utils/clone-graph-data";
  */
 function filterGraphData(
   fetchedGraphData,
-  { showNonEpicIssues, showSelfContainedIssues, showAncestorDependencies },
+  { showNonEpicIssues, showSelfContainedIssues },
   pipelineHidden,
   pendingEdges,
 ) {
@@ -78,19 +77,14 @@ function filterGraphData(
     );
   });
 
-  // The baseline keeps ancestor dependencies, so that applying changes
-  // doesn't delete them from Zenhub. The pending changes are worked out
-  // against a copy with them removed.
+  // Both keep every dependency: hiding ancestor dependencies is only done for
+  // display (see `displayedGraphDataAtom`), so pending changes are only edits.
   filtered.baseline = cloneGraphData(graphData);
 
   filtered.current = cloneGraphData(graphData);
   filtered.droppedEditCount = pendingEdges
     ? replayPendingEdges(filtered.current, pendingEdges)
     : 0;
-
-  if (!showAncestorDependencies) {
-    removeAncestors(filtered.current);
-  }
 
   return filtered;
 }
@@ -126,7 +120,7 @@ function LoadingIndicator() {
  * The dependency edits made to the graph on show that haven't been applied
  * to Zenhub yet, as the edges they create and delete.
  */
-function getPendingEdges(filters) {
+function getPendingEdges() {
   const baseline = store.get(baselineGraphDataAtom);
   const current = store.get(currentGraphDataAtom);
 
@@ -134,13 +128,7 @@ function getPendingEdges(filters) {
     return null;
   }
 
-  // Worked out as the header does, against the filters the graph was shown with.
-  const comparable = cloneGraphData(baseline);
-  if (!filters.showAncestorDependencies) {
-    removeAncestors(comparable);
-  }
-
-  const { creates, deletes } = computePendingDependencyOps(comparable, current);
+  const { creates, deletes } = computePendingDependencyOps(baseline, current);
 
   return creates.length || deletes.length ? { creates, deletes } : null;
 }
@@ -202,20 +190,13 @@ export default function SVG() {
   // Settings fall into three groups. This one changes what's fetched...
   const { showNonEpicBlockedIssues } = appSettings;
   // ...these filter what was fetched, so changing them doesn't need a fetch...
-  const {
-    showNonEpicIssues,
-    showSelfContainedIssues,
-    showAncestorDependencies,
-  } = appSettings;
-  // ...and the rest only change how the graph is drawn, which `Graph` handles.
+  const { showNonEpicIssues, showSelfContainedIssues } = appSettings;
+  // ...and the rest only change how the graph is drawn, which `Graph` handles,
+  // including whether ancestor dependencies are shown.
 
   const filterSettingsRef = useRef();
   filterSettingsRef.current = {
-    filters: {
-      showNonEpicIssues,
-      showSelfContainedIssues,
-      showAncestorDependencies,
-    },
+    filters: { showNonEpicIssues, showSelfContainedIssues },
     pipelineHidden,
   };
 
@@ -260,7 +241,6 @@ export default function SVG() {
         key: graphKey,
         graphData: fetchedGraphData,
         baseline: filtered.baseline,
-        filters,
       };
     },
     [
@@ -278,8 +258,7 @@ export default function SVG() {
     // dependency edits. They don't carry over to a different graph.
     const graphKey = JSON.stringify([workspace, epic, sprint]);
     const previous = fetchedRef.current;
-    const pendingEdges =
-      previous?.key === graphKey ? getPendingEdges(previous.filters) : null;
+    const pendingEdges = previous?.key === graphKey ? getPendingEdges() : null;
 
     fetchedRef.current = null;
 
@@ -345,14 +324,8 @@ export default function SVG() {
       return;
     }
 
-    showGraph(fetched.graphData, fetched.key, getPendingEdges(fetched.filters));
-  }, [
-    showNonEpicIssues,
-    showSelfContainedIssues,
-    showAncestorDependencies,
-    pipelineHidden,
-    showGraph,
-  ]);
+    showGraph(fetched.graphData, fetched.key, getPendingEdges());
+  }, [showNonEpicIssues, showSelfContainedIssues, pipelineHidden, showGraph]);
 
   // The graph stays on screen while it reloads, so the view doesn't jump or
   // flash, but it's dimmed and can't be edited until the new data is in.

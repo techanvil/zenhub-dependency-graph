@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { pointer } from "d3";
 
 import { cloneGraphData } from "../../utils/clone-graph-data";
-import { isAncestorOfNode, removeAncestors } from "../filters";
+import { isAncestorOfNode } from "../filters";
 import { DEPENDENCY_HANDLE_RADIUS } from "../GraphNode";
 import type { GraphLayout } from "../layout";
 import type { GraphNodeData, Point } from "../types";
@@ -40,7 +40,6 @@ interface UseDependencyEditOptions {
   /** The layout as displayed. */
   layoutRef: React.MutableRefObject<GraphLayout>;
   graphDataRef: React.MutableRefObject<GraphNodeData[]>;
-  showAncestorDependencies: boolean;
   isBusy: () => boolean;
   /** Called with the edited graph data, before it's applied. */
   onEdit: (graphData: GraphNodeData[]) => void;
@@ -106,7 +105,6 @@ export function useDependencyEdit({
   viewportRef,
   layoutRef,
   graphDataRef,
-  showAncestorDependencies,
   isBusy,
   onEdit,
 }: UseDependencyEditOptions) {
@@ -114,8 +112,8 @@ export function useDependencyEdit({
   const [hoveredEdge, setHoveredEdge] = useState<HoveredEdge | null>(null);
   const isEditDraggingRef = useRef(false);
 
-  const optionsRef = useRef({ showAncestorDependencies, onEdit, isBusy });
-  optionsRef.current = { showAncestorDependencies, onEdit, isBusy };
+  const optionsRef = useRef({ onEdit, isBusy });
+  optionsRef.current = { onEdit, isBusy };
 
   const applyEdit = useCallback(
     (edit: (data: GraphNodeData[]) => boolean) => {
@@ -123,12 +121,6 @@ export function useDependencyEdit({
 
       if (!edit(updated)) {
         return;
-      }
-
-      // Hiding ancestor dependencies happens on load, so do it again here, or
-      // an edge made redundant by this edit would still show.
-      if (!optionsRef.current.showAncestorDependencies) {
-        removeAncestors(updated);
       }
 
       optionsRef.current.onEdit(updated);

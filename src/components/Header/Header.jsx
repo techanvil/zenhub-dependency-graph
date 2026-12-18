@@ -72,8 +72,6 @@ import {
   applyPendingDependencyOps,
   computePendingDependencyOps,
 } from "../../data/dependency-changes";
-import { removeAncestors } from "../../graph/filters";
-import { cloneGraphData } from "../../utils/clone-graph-data";
 
 function pluralise(count, singular, plural) {
   return count === 1 ? singular : plural;
@@ -198,16 +196,10 @@ export default function Header({
     setFocusedIssueId,
   ]);
 
-  let baseline;
-  if (appSettings.showAncestorDependencies) {
-    baseline = baselineGraphData;
-  } else if (baselineGraphData) {
-    baseline = cloneGraphData(baselineGraphData);
-    removeAncestors(baseline);
-  }
-
+  // Both hold every dependency, whether or not ancestor dependencies are
+  // shown, so the pending changes are only the edits actually made.
   const { ops: pendingOps } = computePendingDependencyOps(
-    baseline,
+    baselineGraphData,
     currentGraphData,
   );
 

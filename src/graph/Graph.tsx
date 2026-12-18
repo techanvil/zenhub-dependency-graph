@@ -15,6 +15,7 @@ import {
   selectedIssueCountAtom,
   store,
 } from "../store/atoms";
+import { displayedGraphDataAtom } from "../store/displayed-graph";
 import {
   getArrowEndColor,
   getEdgeGeometry,
@@ -179,7 +180,11 @@ function getSelectionOutline(
 }
 
 export default function Graph() {
+  // Every dependency, which edits are made to...
   const graphData = useAtomValue(currentGraphDataAtom) ?? emptyGraphData;
+  // ...and those shown, which are laid out.
+  const displayedGraphData =
+    useAtomValue(displayedGraphDataAtom) ?? emptyGraphData;
   const appSettings = useAtomValue(appSettingsAtom);
   const pipelineColors = useAtomValue(pipelineColorsAtom);
   const additionalColors = useAtomValue(additionalColorsAtom);
@@ -193,7 +198,6 @@ export default function Graph() {
 
   const {
     highlightRelatedIssues,
-    showAncestorDependencies,
     showGrid,
     showIssueDetails,
     showIssueEstimates,
@@ -218,7 +222,7 @@ export default function Graph() {
 
     try {
       return {
-        layout: computeLayout(graphData, settings, {
+        layout: computeLayout(displayedGraphData, settings, {
           ...pinnedPositions,
           ...coordinateOverrides,
         }),
@@ -233,7 +237,7 @@ export default function Graph() {
       };
     }
   }, [
-    graphData,
+    displayedGraphData,
     snapToGrid,
     showIssueDetails,
     showIssueSprints,
@@ -333,7 +337,6 @@ export default function Graph() {
     viewportRef,
     layoutRef,
     graphDataRef,
-    showAncestorDependencies: !!showAncestorDependencies,
     isBusy: () => lasso.isLassoingRef.current || isDraggingRef.current,
     onEdit: onDependencyEdit,
   });
