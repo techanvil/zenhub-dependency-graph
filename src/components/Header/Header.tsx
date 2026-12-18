@@ -14,8 +14,6 @@ import {
   Box,
   Button,
   Container,
-  FormControl,
-  Heading,
   HStack,
   Menu,
   MenuButton,
@@ -48,17 +46,13 @@ import {
   activePaneAtom,
   appSettingsAtom,
   baselineGraphDataAtom,
-  containerAtom,
   coordinateOverridesAtom,
   currentGraphDataAtom,
   externalIssuesAtom,
   focusedIssueIdAtom,
   hiddenIssuesAtom,
-  iterationAtom,
   PANES,
   type Pane,
-  providerIdAtom,
-  rootAtom,
   rootIssueTitleAtom,
   selfContainedIssuesAtom,
 } from "../../store/atoms";
@@ -67,8 +61,8 @@ import {
   applyPendingDependencyOps,
   computePendingDependencyOps,
 } from "../../data/dependency-changes";
-import { providers, useProvider } from "../../providers";
-import { isProviderId } from "../../providers/meta";
+import { useProvider } from "../../providers";
+import ProviderMenu from "./ProviderMenu";
 import type { Option } from "../ScopePicker/options";
 import type { AppAuthentication, AppPanel } from "../../app-types";
 import type { GraphData, GraphNodeData } from "../../graph/types";
@@ -199,8 +193,8 @@ export default function Header({
 
   usePageTitle(
     rootIssueTitle
-      ? `${capitalize(terms.root)}: ${rootIssueTitle} - ZDG`
-      : "ZDG",
+      ? `${capitalize(terms.root)}: ${rootIssueTitle} - IDG`
+      : "IDG",
   );
 
   async function onApplyChanges() {
@@ -265,16 +259,9 @@ export default function Header({
           <Container py={{ base: "4", lg: "5" }} maxW="100%">
             <Wrap justify="space-between" overflow="visible">
               <WrapItem alignItems="center">
-                <Heading
-                  as="h4"
-                  size="md"
-                  title={`${provider.name} Dependency Graph`}
-                >
-                  ZDG
-                </Heading>
+                <ProviderMenu />
               </WrapItem>
               <HStack>
-                <ProviderSelect />
                 <provider.ScopePicker />
               </HStack>
               <WrapItem
@@ -588,45 +575,5 @@ function FindIssueModal({
         </ModalBody>
       </ModalContent>
     </Modal>
-  );
-}
-
-/**
- * Chooses the service to graph issues from. Only shown when there's a choice.
- */
-function ProviderSelect() {
-  const [providerId, saveProviderId] = useAtom(providerIdAtom);
-  const saveContainer = useSetAtom(containerAtom);
-  const saveRoot = useSetAtom(rootAtom);
-  const saveIteration = useSetAtom(iterationAtom);
-
-  const options: Option[] = Object.values(providers).map(({ id, name }) => ({
-    label: name,
-    value: id,
-  }));
-
-  if (options.length < 2) {
-    return null;
-  }
-
-  return (
-    <FormControl>
-      <Box w="140px">
-        <Select
-          options={options}
-          value={options.find(({ value }) => value === providerId)}
-          onChange={(option) => {
-            if (!option || !isProviderId(option.value)) return;
-            if (option.value === providerId) return;
-
-            // What's chosen in one service means nothing in another.
-            saveContainer("");
-            saveRoot("");
-            saveIteration("");
-            saveProviderId(option.value);
-          }}
-        />
-      </Box>
-    </FormControl>
   );
 }

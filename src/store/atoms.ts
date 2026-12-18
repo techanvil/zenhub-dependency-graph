@@ -15,7 +15,11 @@ import {
   isProviderId,
   providerMetas,
 } from "../providers/meta";
-import type { ContainerStatus, ProviderId } from "../providers/types";
+import type {
+  ContainerStatus,
+  GraphScope,
+  ProviderId,
+} from "../providers/types";
 import type {
   AppSettings,
   CoordinateOverrides,
@@ -49,6 +53,26 @@ export const hiddenIssuesAtom = atom<readonly GraphNodeData[] | undefined>(
 );
 
 // --- Provider ---
+
+/**
+ * Links from before there were other providers say what to graph, but not
+ * where from, which is always Zenhub. Without this, the provider in local
+ * storage would be used.
+ */
+function addSourceToZenhubLink() {
+  const url = new URL(window.location.href);
+  const { searchParams } = url;
+
+  if (
+    !searchParams.has("source") &&
+    (searchParams.has("workspace") || searchParams.has("epic"))
+  ) {
+    searchParams.set("source", "zenhub");
+    window.history.replaceState(window.history.state, "", url);
+  }
+}
+
+addSourceToZenhubLink();
 
 /** The service issues are graphed from. */
 export const providerIdAtom = atomWithParameterPersistence<ProviderId>(
@@ -138,6 +162,54 @@ export const rootIssueTitleAtom = atom<string | null>(null);
  */
 export const rootKeyAtom = atom((get) =>
   JSON.stringify([get(providerIdAtom), get(rootAtom)]),
+);
+
+/**
+ * What was last chosen with each provider, kept in local storage, so it's
+ * chosen again on switching back to the provider.
+ */
+const providerScopeAtoms = Object.fromEntries(
+  Object.values(providerMetas).map(({ id }) => [
+    id,
+    atomWithStorage<GraphScope | null>(`scope-${id}`, null, undefined, {
+      getOnInit: true,
+    }),
+  ]),
+) as Record<ProviderId, ReturnType<typeof atomWithStorage<GraphScope | null>>>;
+
+/**
+ * Switches to the provider, choosing what was last chosen with it, as what's
+ * chosen with one provider means nothing to another.
+ */
+export const switchProviderAtom = atom(
+  null,
+  (get, set, providerId: ProviderId) => {
+    const previousProviderId = get(providerIdAtom);
+
+    if (providerId === previousProviderId) {
+      return;
+    }
+
+    set(providerScopeAtoms[previousProviderId], {
+      container: get(containerAtom),
+      root: get(rootAtom),
+      iteration: get(iterationAtom),
+    });
+
+    // Positions in the query string are for the graph on show, and would
+    // otherwise be saved for the next one on reloading (see
+    // `coordinateOverridesAtom`).
+    const url = new URL(window.location.href);
+    url.searchParams.delete("coordinateOverrides");
+    window.history.replaceState(window.history.state, "", url);
+
+    const scope = get(providerScopeAtoms[providerId]);
+
+    set(containerAtom, scope?.container ?? "");
+    set(rootAtom, scope?.root ?? "");
+    set(iterationAtom, scope?.iteration ?? "");
+    set(providerIdAtom, providerId);
+  },
 );
 
 // --- Statuses ---

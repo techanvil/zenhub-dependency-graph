@@ -28,7 +28,7 @@ import {
   type DroppedEdit,
   type PendingEdges,
 } from "../../data/filter-graph-data";
-import { isEmpty } from "../../utils/common";
+import { formatIssueReference, isEmpty } from "../../utils/common";
 import {
   APIKeyAtom,
   appSettingsAtom,
@@ -113,7 +113,7 @@ function DroppedEditsDescription({
   const displayIds = new Map(
     graphData.map(({ id, displayId }) => [id, displayId]),
   );
-  const name = (id: string) => `#${displayIds.get(id) ?? id}`;
+  const name = (id: string) => formatIssueReference(displayIds.get(id) ?? id);
 
   return (
     <>
@@ -272,8 +272,18 @@ export default function SVG() {
     fetchedRef.current = null;
     fetchingRef.current = null;
 
+    // With no graph chosen (e.g. after switching provider, which clears what
+    // was chosen), take the previous one off the page.
     if (isEmpty(APIKey) || isEmpty(container) || isEmpty(root)) {
       setLoading(false);
+      setFocusedIssueId(null);
+      setGraphRootKey(rootKey);
+      setGraphStatuses([]);
+      setExternalIssues(undefined);
+      setSelfContainedIssues(undefined);
+      setHiddenIssues(undefined);
+      setBaselineGraphData(undefined);
+      setCurrentGraphData(undefined);
       return;
     }
 
@@ -335,6 +345,10 @@ export default function SVG() {
     setBaselineGraphData,
     setCurrentGraphData,
     setFocusedIssueId,
+    setGraphStatuses,
+    setExternalIssues,
+    setSelfContainedIssues,
+    setHiddenIssues,
   ]);
 
   // Filter changes re-filter the fetched data, without fetching it again.

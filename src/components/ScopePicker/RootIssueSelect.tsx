@@ -3,7 +3,7 @@ import { Box, FormControl } from "@chakra-ui/react";
 import { CreatableSelect } from "chakra-react-select";
 
 import { rootAtom } from "../../store/atoms";
-import type { Option } from "./options";
+import { pickerSelectStyles, type Option } from "./options";
 
 export type RootOption = Option<string>;
 
@@ -32,6 +32,7 @@ export function RootIssueSelect({
   chosen,
   setChosen,
   placeholder,
+  inputHint,
   parseInput,
   formatRoot,
 }: {
@@ -39,6 +40,11 @@ export function RootIssueSelect({
   chosen: RootOption | null;
   setChosen: (root: RootOption) => void;
   placeholder: string;
+  /**
+   * Says how to enter an issue that isn't listed, e.g. "Enter an issue
+   * number". Shown when nothing listed matches what's entered.
+   */
+  inputHint: string;
   /** The root the input refers to, or null if it doesn't refer to one. */
   parseInput: (input: string) => string | null;
   /** How to show a root that isn't listed, e.g. "#123". */
@@ -53,6 +59,8 @@ export function RootIssueSelect({
           options={options}
           value={chosen}
           placeholder={placeholder}
+          chakraStyles={pickerSelectStyles}
+          noOptionsMessage={() => inputHint}
           isValidNewOption={(input) => {
             const root = parseInput(input);
             return (
