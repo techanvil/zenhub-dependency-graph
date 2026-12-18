@@ -49,7 +49,7 @@ import {
   getAllEpics,
   getWorkspaces,
   getEpicInfo,
-} from "../../data/graph-data";
+} from "../../providers/zenhub/graph-data";
 import { isEmpty } from "../../utils/common";
 import {
   activePaneAtom,

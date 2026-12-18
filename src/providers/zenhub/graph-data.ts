@@ -9,7 +9,7 @@ import { authExchange } from "@urql/exchange-auth";
 import { cacheExchange } from "@urql/exchange-graphcache";
 import { pipe, subscribe } from "wonka";
 
-import { APIKeyAtom, store } from "../store/atoms";
+import { APIKeyAtom, store } from "../../store/atoms";
 import {
   getWorkspaceQueryDocument,
   getRepoAndPipelinesQueryDocument,
@@ -22,7 +22,7 @@ import {
   deleteIssueDependencyMutationDocument,
 } from "./queries";
 import { makeDefaultStorage } from "./cache-exchange-storage";
-import { GetEpicChildIssuesQuery } from "../gql/graphql";
+import { GetEpicChildIssuesQuery } from "./gql/graphql";
 
 declare global {
   interface Window {

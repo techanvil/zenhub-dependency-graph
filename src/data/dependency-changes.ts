@@ -1,4 +1,4 @@
-import { createBlockage, deleteIssueDependency } from "./graph-data";
+import { createBlockage, deleteIssueDependency } from "../providers/zenhub/graph-data";
 import { addDependency, removeDependency } from "../graph/graph-edits";
 
 type GraphNode = {

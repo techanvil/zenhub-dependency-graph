@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 // The module imports the Zenhub client, which needs an endpoint and a store.
-vi.mock("../graph-data", () => ({
+vi.mock("../../providers/zenhub/graph-data", () => ({
   createBlockage: vi.fn(),
   deleteIssueDependency: vi.fn(),
 }));

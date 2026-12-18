@@ -22,7 +22,7 @@ import {
  * Internal dependencies
  */
 import Graph from "../../graph/Graph";
-import { getGraphData } from "../../data/graph-data";
+import { getGraphData } from "../../providers/zenhub/graph-data";
 import { computePendingDependencyOps } from "../../data/dependency-changes";
 import {
   filterGraphData,
