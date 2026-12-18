@@ -52,6 +52,7 @@ const INFO_ICON_HIDE_DELAY = 300;
 const FADED_OPACITY = 0.3;
 
 const emptyGraphData: GraphNodeData[] = [];
+const emptyPositions: CoordinateOverrides = {};
 
 /** The ids of the issue and the issues it blocks or is blocked by. */
 function getRelatedIds(layout: GraphLayout, id: string) {
@@ -215,9 +216,14 @@ export default function Graph() {
 
   // Positions taken when a dependency is edited, so that the edit doesn't
   // re-run the layout and move everything. Saved positions take precedence.
-  const [pinnedPositions, setPinnedPositions] = useState<CoordinateOverrides>(
-    {},
-  );
+  // They only apply to the edited graph: once the graph is reloaded or
+  // re-filtered, it's laid out afresh.
+  const [pinned, setPinned] = useState<{
+    graphData: GraphNodeData[];
+    positions: CoordinateOverrides;
+  } | null>(null);
+  const pinnedPositions =
+    pinned?.graphData === graphData ? pinned.positions : emptyPositions;
 
   const { layout, layoutError } = useMemo(() => {
     const settings = { snapToGrid, showIssueDetails, showIssueSprints };
@@ -328,7 +334,7 @@ export default function Graph() {
         positions[id] = { x, y };
       });
 
-      setPinnedPositions(positions);
+      setPinned({ graphData: updated, positions });
       setCurrentGraphData(updated);
     },
     [setCurrentGraphData],
