@@ -179,7 +179,12 @@ function getSelectionOutline(
   return getSelectionRect(layout, selectedIds, offset);
 }
 
-export default function Graph() {
+type GraphProps = {
+  /** The epic the graph data belongs to. */
+  epic: number | "" | null;
+};
+
+export default function Graph({ epic }: GraphProps) {
   // Every dependency, which edits are made to...
   const graphData = useAtomValue(currentGraphDataAtom) ?? emptyGraphData;
   // ...and those shown, which are laid out.
@@ -188,8 +193,15 @@ export default function Graph() {
   const appSettings = useAtomValue(appSettingsAtom);
   const pipelineColors = useAtomValue(pipelineColorsAtom);
   const additionalColors = useAtomValue(additionalColorsAtom);
-  const epic = useAtomValue(epicAtom);
-  const coordinateOverrides = useAtomValue(coordinateOverridesAtom);
+  const selectedEpic = useAtomValue(epicAtom);
+  const selectedEpicOverrides = useAtomValue(coordinateOverridesAtom);
+  // Saved positions are per epic. While another epic loads, keep using those
+  // of the epic on screen, so its graph doesn't revert to the default layout.
+  const graphEpicOverridesRef = useRef(selectedEpicOverrides);
+  if (epic === selectedEpic) {
+    graphEpicOverridesRef.current = selectedEpicOverrides;
+  }
+  const coordinateOverrides = graphEpicOverridesRef.current;
   const saveCoordinateOverrides = useSetAtom(coordinateOverridesAtom);
   const setCurrentGraphData = useSetAtom(currentGraphDataAtom);
   const setSelectedIssueCount = useSetAtom(selectedIssueCountAtom);

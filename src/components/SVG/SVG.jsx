@@ -172,6 +172,9 @@ export default function SVG() {
   const [loading, setLoading] = useState(false);
   // Bumped to fetch the graph again.
   const [fetchCount, setFetchCount] = useState(0);
+  // The epic of the graph on screen, which lags behind the selected epic while
+  // a new one loads.
+  const [graphEpic, setGraphEpic] = useState(null);
 
   const setNonEpicIssues = useSetAtom(nonEpicIssuesAtom);
   const setSelfContainedIssues = useSetAtom(selfContainedIssuesAtom);
@@ -277,10 +280,12 @@ export default function SVG() {
       .then(({ graphData }) => {
         // The searched-for issue may not be in the new graph.
         setFocusedIssueId(null);
+        setGraphEpic(epic);
         showGraph(graphData, graphKey, pendingEdges);
       })
       .catch((err) => {
         console.log("getGraphData error", err);
+        setGraphEpic(epic);
         setCurrentGraphData([]);
       })
       .finally(() => {
@@ -338,7 +343,7 @@ export default function SVG() {
         transition="opacity 0.2s"
         aria-busy={loading}
       >
-        <Graph />
+        <Graph epic={graphEpic} />
       </Box>
       {loading && <LoadingIndicator />}
       <IssuePreviewPopup />
