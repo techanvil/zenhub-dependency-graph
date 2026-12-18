@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   select,
   zoom as d3Zoom,
@@ -180,8 +180,11 @@ export function useZoom<T extends SVGSVGElement>({
     [zoomBehavior],
   );
 
+  // These run as layout effects so that the graph is measured and fitted
+  // before the browser first paints it, rather than flashing unfitted.
+
   // Attach the zoom behaviour.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
 
@@ -194,17 +197,24 @@ export function useZoom<T extends SVGSVGElement>({
   }, [zoomBehavior]);
 
   // Track the svg's size.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
 
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
+    function updateSize(width: number, height: number) {
       setSize((prev) =>
         prev.width === width && prev.height === height
           ? prev
           : { width, height },
       );
+    }
+
+    // Measure now: the observer's first report only comes after a paint.
+    const { width, height } = svg.getBoundingClientRect();
+    updateSize(width, height);
+
+    const observer = new ResizeObserver(([entry]) => {
+      updateSize(entry.contentRect.width, entry.contentRect.height);
     });
     observer.observe(svg);
 
@@ -212,7 +222,7 @@ export function useZoom<T extends SVGSVGElement>({
   }, []);
 
   // Refit, or rescale the user's view, when the view or content size changes.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previousSize = sizeRef.current;
     sizeRef.current = size;
 
