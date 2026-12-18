@@ -1,12 +1,15 @@
-import { createBlockage, deleteIssueDependency } from "../providers/zenhub/graph-data";
 import { addDependency, removeDependency } from "../graph/graph-edits";
 
 type GraphNode = {
   readonly id: string;
   readonly parentIds?: readonly string[];
-  readonly zenhubIssueId?: string;
-  readonly repositoryGhId?: number;
 };
+
+/** Applies dependency edits to the service; see `DependencyWriter`. */
+export interface NodeDependencyWriter<T> {
+  addDependency(blocking: T, blocked: T): Promise<void>;
+  removeDependency(blocking: T, blocked: T): Promise<void>;
+}
 
 type Graph = readonly GraphNode[];
 
@@ -36,9 +39,12 @@ function getEdges(graphData: Graph): Edge[] {
   return edges;
 }
 
-function buildNodeMap(graphData: Graph) {
-  const map = new Map<string, GraphNode>();
-  graphData.forEach((n) => map.set(n.id, n));
+function buildNodeMap<T extends GraphNode>(...graphs: (readonly T[])[]) {
+  const map = new Map<string, T>();
+  // Earlier graphs take precedence.
+  [...graphs].reverse().forEach((graph) => {
+    graph.forEach((n) => map.set(n.id, n));
+  });
   return map;
 }
 
@@ -113,7 +119,7 @@ export function computePendingDependencyOps(
   return { ops, creates, deletes };
 }
 
-/** The baseline with the op, now applied to Zenhub, made to it. */
+/** The baseline with the op, now applied to the service, made to it. */
 export function applyEdgeToBaseline<T extends GraphNode>(
   baseline: readonly T[],
   op: DependencyOp,
@@ -133,78 +139,68 @@ export function applyEdgeToBaseline<T extends GraphNode>(
   );
 }
 
+/**
+ * Applies the ops to the service in turn, stopping at the first that fails.
+ * A retarget adds the new dependency before removing the old one, and if the
+ * removal fails, tries to remove the new one again, so the service is left
+ * as it was.
+ */
 export async function applyPendingDependencyOps<T extends GraphNode>({
   baseline,
   current,
   ops,
+  writer,
 }: {
   baseline: readonly T[];
   current: readonly T[];
   ops: DependencyOp[];
+  writer: NodeDependencyWriter<T>;
 }): Promise<{
   nextBaseline: readonly T[];
   appliedCount: number;
   totalCount: number;
 }> {
-  const nodeMap = buildNodeMap(current);
+  // An issue whose dependency is removed may only be in the baseline.
+  const nodeMap = buildNodeMap(current, baseline);
+  const getNode = (id: string) => {
+    const node = nodeMap.get(id);
+    if (!node) {
+      throw new Error(`Issue ${id} isn't in the graph`);
+    }
+    return node;
+  };
+
   let nextBaseline = baseline;
   let appliedCount = 0;
 
   for (const op of ops) {
     try {
       if (op.kind === "create") {
-        const blocking = nodeMap.get(op.edge.sourceId);
-        const blocked = nodeMap.get(op.edge.targetId);
-        if (!blocking?.zenhubIssueId || !blocked?.zenhubIssueId) {
-          throw new Error("Missing zenhubIssueId for createBlockage");
-        }
-        await createBlockage({
-          blockingZenhubIssueId: blocking.zenhubIssueId,
-          blockedZenhubIssueId: blocked.zenhubIssueId,
-        });
+        await writer.addDependency(
+          getNode(op.edge.sourceId),
+          getNode(op.edge.targetId),
+        );
       } else if (op.kind === "delete") {
-        const blocking = nodeMap.get(op.edge.sourceId);
-        if (!blocking?.repositoryGhId) {
-          throw new Error("Missing repositoryGhId for deleteIssueDependency");
-        }
-        await deleteIssueDependency({
-          repositoryGhId: blocking.repositoryGhId,
-          blockingIssueNumber: parseInt(op.edge.sourceId, 10),
-          blockedIssueNumber: parseInt(op.edge.targetId, 10),
-        });
+        await writer.removeDependency(
+          getNode(op.edge.sourceId),
+          getNode(op.edge.targetId),
+        );
       } else {
-        const blocking = nodeMap.get(op.sourceId);
-        const newBlocked = nodeMap.get(op.newTargetId);
-        if (
-          !blocking?.zenhubIssueId ||
-          !blocking?.repositoryGhId ||
-          !newBlocked?.zenhubIssueId
-        ) {
-          throw new Error("Missing ids for retarget persistence");
-        }
+        const blocking = getNode(op.sourceId);
+        const oldBlocked = getNode(op.oldTargetId);
+        const newBlocked = getNode(op.newTargetId);
 
         let createdNew = false;
         try {
-          await createBlockage({
-            blockingZenhubIssueId: blocking.zenhubIssueId,
-            blockedZenhubIssueId: newBlocked.zenhubIssueId,
-          });
+          await writer.addDependency(blocking, newBlocked);
           createdNew = true;
 
-          await deleteIssueDependency({
-            repositoryGhId: blocking.repositoryGhId,
-            blockingIssueNumber: parseInt(op.sourceId, 10),
-            blockedIssueNumber: parseInt(op.oldTargetId, 10),
-          });
+          await writer.removeDependency(blocking, oldBlocked);
         } catch (err) {
           // Best-effort server compensation to avoid server/UI divergence.
           if (createdNew) {
             try {
-              await deleteIssueDependency({
-                repositoryGhId: blocking.repositoryGhId,
-                blockingIssueNumber: parseInt(op.sourceId, 10),
-                blockedIssueNumber: parseInt(op.newTargetId, 10),
-              });
+              await writer.removeDependency(blocking, newBlocked);
             } catch {
               // ignore compensation failures; surface original error
             }

@@ -49,6 +49,7 @@ import {
   getAllEpics,
   getWorkspaces,
   getEpicInfo,
+  zenhubDependencyWriter,
 } from "../../providers/zenhub/graph-data";
 import { isEmpty } from "../../utils/common";
 import {
@@ -468,6 +469,7 @@ export default function Header({
           baseline: baselineGraphData,
           current: currentGraphData,
           ops: pendingOps,
+          writer: zenhubDependencyWriter,
         });
 
       // Clear pending by treating the now-applied graph as baseline.

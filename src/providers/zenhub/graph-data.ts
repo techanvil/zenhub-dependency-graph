@@ -23,6 +23,8 @@ import {
 } from "./queries";
 import { makeDefaultStorage } from "./cache-exchange-storage";
 import { GetEpicChildIssuesQuery } from "./gql/graphql";
+import type { NodeDependencyWriter } from "../../data/dependency-changes";
+import type { GraphNodeData } from "../../graph/types";
 
 declare global {
   interface Window {
@@ -188,6 +190,36 @@ export async function deleteIssueDependency(
 
   return result.data;
 }
+
+function getZenhubIds(node: GraphNodeData) {
+  const { zenhubIssueId, repositoryGhId } = node;
+
+  if (!zenhubIssueId || !repositoryGhId) {
+    throw new Error(`Missing Zenhub ids for issue ${node.id}`);
+  }
+
+  return { zenhubIssueId, repositoryGhId, issueNumber: parseInt(node.id, 10) };
+}
+
+/** Applies dependency edits to Zenhub. */
+export const zenhubDependencyWriter: NodeDependencyWriter<GraphNodeData> = {
+  async addDependency(blocking, blocked) {
+    await createBlockage({
+      blockingZenhubIssueId: getZenhubIds(blocking).zenhubIssueId,
+      blockedZenhubIssueId: getZenhubIds(blocked).zenhubIssueId,
+    });
+  },
+
+  async removeDependency(blocking, blocked) {
+    const blockingIds = getZenhubIds(blocking);
+
+    await deleteIssueDependency({
+      repositoryGhId: blockingIds.repositoryGhId,
+      blockingIssueNumber: blockingIds.issueNumber,
+      blockedIssueNumber: getZenhubIds(blocked).issueNumber,
+    });
+  },
+};
 
 type Issue = NonNullable<
   GetEpicChildIssuesQuery["issueByInfo"]["githubChildIssues"]
