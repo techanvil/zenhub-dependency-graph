@@ -109,10 +109,13 @@ export function getClient() {
               Authorization: `Bearer ${zenhubAPIKey}`,
             });
           },
-          didAuthError(error, operation) {
-            console.log("didAuthError", { error, operation });
-
-            return !!error;
+          // The token is the one entered in the settings, so there's nothing
+          // to refresh, and asking again would fail again. And taking an
+          // error to be about auth leaves the query unanswered, as asking
+          // again after refreshing never answers. So no error is taken to be
+          // about auth, and a 401 is answered like any other error.
+          didAuthError() {
+            return false;
           },
           async refreshAuth() {},
         };
