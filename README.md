@@ -1,8 +1,10 @@
-# Zenhub Dependency Graph
+# IDG: Issue Dependency Graph
+
+Shows which issues block which, for a Zenhub epic or a GitHub parent issue. Formerly ZDG, the Zenhub Dependency Graph.
 
 https://techanvil.github.io/zenhub-dependency-graph/
 
-For the ZDG integration with Gemini, see https://github.com/techanvil/chrysalis/
+For the IDG integration with Gemini, see https://github.com/techanvil/chrysalis/
 
 ## Sources
 

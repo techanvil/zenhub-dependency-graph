@@ -1,6 +1,6 @@
 {
-  "short_name": "ZDG",
-  "name": "Zenhub Dependency Graph",
+  "short_name": "IDG",
+  "name": "Issue Dependency Graph",
   "icons": [
     {
       "src": "favicon.ico",

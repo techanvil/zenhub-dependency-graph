@@ -20,7 +20,7 @@ import { providers } from "../../providers";
 import { isProviderId } from "../../providers/meta";
 import { providerIdAtom, switchProviderAtom } from "../../store/atoms";
 
-const APP_NAME = "Dependency Graph";
+const APP_NAME = "Issue Dependency Graph";
 
 /** Three issues, one blocking the other two. */
 function GraphMark(props: IconProps) {

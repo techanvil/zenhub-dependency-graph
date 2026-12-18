@@ -193,8 +193,8 @@ export default function Header({
 
   usePageTitle(
     rootIssueTitle
-      ? `${capitalize(terms.root)}: ${rootIssueTitle} - ZDG`
-      : "ZDG",
+      ? `${capitalize(terms.root)}: ${rootIssueTitle} - IDG`
+      : "IDG",
   );
 
   async function onApplyChanges() {
