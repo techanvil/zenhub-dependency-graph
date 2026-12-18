@@ -79,6 +79,13 @@ export interface GraphDataOptions {
   includeBlockedExternalIssues: boolean;
 }
 
+/** A status a container's issues can have, in the container's order. */
+export interface ContainerStatus {
+  name: string;
+  /** The colour the service gives the status, if it does. */
+  color?: string;
+}
+
 /** Applies dependency edits to the service. */
 export interface DependencyWriter {
   addDependency(
@@ -109,6 +116,12 @@ export interface Provider extends ProviderMeta {
     options: GraphDataOptions,
     signal: AbortSignal,
   ): Promise<GraphData>;
+
+  /** The container's statuses, in order, for the legend. */
+  getStatuses(
+    container: string,
+    signal: AbortSignal,
+  ): Promise<readonly ContainerStatus[]>;
 
   dependencies: DependencyWriter;
 

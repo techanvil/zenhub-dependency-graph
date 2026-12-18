@@ -20,10 +20,10 @@ import {
   issuePreviewPopupAtom,
   providerMetaAtom,
   selectedIssueCountAtom,
-  statusColorsAtom,
   store,
 } from "../store/atoms";
 import { displayedGraphDataAtom } from "../store/displayed-graph";
+import { statusColorsAtom } from "../store/status-colors";
 import { CHOSEN_ITERATION_COLOR_KEY } from "./constants";
 import {
   getArrowEndColor,

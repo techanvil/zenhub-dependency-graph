@@ -1,6 +1,8 @@
 import type { ProviderMeta } from "../types";
 
 // The defaults are for the pipelines of the workspace the app was made for.
+// Pipelines of other workspaces are given colours from a palette (see
+// src/store/status-colors.ts).
 
 // const pipelineColors = {
 //   Triage: "#de425b",

@@ -1,5 +1,5 @@
 import type { GraphNodeData } from "../../graph/types";
-import type { DependencyWriter } from "../types";
+import type { ContainerStatus, DependencyWriter } from "../types";
 import { executeMutation, executeQuery } from "./client";
 import {
   createBlockageMutationDocument,
@@ -229,6 +229,15 @@ export async function getWorkspaceDetails(
     repositoryGhId: workspace.defaultRepository.ghId,
     pipelines: workspace.pipelinesConnection.nodes,
   };
+}
+
+export async function getPipelines(
+  workspaceName: string,
+  signal: AbortSignal,
+): Promise<readonly ContainerStatus[]> {
+  const details = await getWorkspaceDetails(workspaceName, signal);
+
+  return (details?.pipelines ?? []).map(({ name }) => ({ name }));
 }
 
 async function getEpicsPage(

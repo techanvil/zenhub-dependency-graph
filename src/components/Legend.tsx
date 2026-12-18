@@ -30,10 +30,16 @@ import {
 import { deepEquals } from "../utils/common";
 import {
   additionalColorsAtom,
+  containerAtom,
   hiddenStatusesAtom,
   providerMetaAtom,
-  statusColorsAtom,
+  statusColorOverridesAtom,
 } from "../store/atoms";
+import {
+  defaultStatusColorsAtom,
+  legendStatusesAtom,
+  statusColorsAtom,
+} from "../store/status-colors";
 import type { ProviderTerms } from "../providers/types";
 
 /** The label for an additional colour, in the provider's terms. */
@@ -45,12 +51,10 @@ function getAdditionalColorLabel(key: string, terms: ProviderTerms) {
 
 interface LegendItemProps {
   label: string;
-  /** The key the colour is saved by, if not the label. */
-  colorKey?: string;
   color: string;
-  colors: Record<string, string>;
   isSolo?: boolean;
-  saveColors: (colors: Record<string, string>) => void;
+  /** Not given for items whose colour can't be changed. */
+  saveColor?: (color: string) => void;
   terms: ProviderTerms;
   /** Only given for items that can be hidden. */
   isHidden?: boolean;
@@ -59,11 +63,9 @@ interface LegendItemProps {
 
 function LegendItem({
   label,
-  colorKey,
   color,
-  colors,
   isSolo,
-  saveColors,
+  saveColor,
   terms,
   isHidden,
   saveIsHidden,
@@ -74,18 +76,21 @@ function LegendItem({
 
   return (
     <Flex align="center" my={2}>
-      <Popover placement="bottom-end" isOpen={isOpen} onClose={onClose} isLazy>
+      <Popover
+        placement="bottom-end"
+        isOpen={isOpen && !!saveColor}
+        onClose={onClose}
+        isLazy
+      >
         <PopoverTrigger>
           <Box
             w="20px"
             h="20px"
             bg={color}
             borderRadius="md"
-            cursor="pointer"
+            cursor={saveColor ? "pointer" : undefined}
             mr={2}
-            _hover={{
-              opacity: 0.7,
-            }}
+            _hover={saveColor && { opacity: 0.7 }}
             onClick={onToggle}
           ></Box>
         </PopoverTrigger>
@@ -108,10 +113,7 @@ function LegendItem({
                   colorScheme="blue"
                   mr={3}
                   onClick={() => {
-                    saveColors({
-                      ...colors,
-                      [colorKey ?? label]: hex,
-                    });
+                    saveColor?.(hex);
                     onClose();
                   }}
                 >
@@ -148,8 +150,14 @@ function LegendItem({
 }
 
 export function Legend() {
-  const { terms, defaultStatusColors } = useAtomValue(providerMetaAtom);
-  const [statusColors, saveStatusColors] = useAtom(statusColorsAtom);
+  const { terms } = useAtomValue(providerMetaAtom);
+  const container = useAtomValue(containerAtom);
+  const statuses = useAtomValue(legendStatusesAtom);
+  const statusColors = useAtomValue(statusColorsAtom);
+  const defaultStatusColors = useAtomValue(defaultStatusColorsAtom);
+  const [statusColorOverrides, saveStatusColorOverrides] = useAtom(
+    statusColorOverridesAtom,
+  );
   const [additionalColors, saveAdditionalColors] =
     useAtom(additionalColorsAtom);
   const [hiddenStatuses, saveHiddenStatuses] = useAtom(hiddenStatusesAtom);
@@ -168,82 +176,107 @@ export function Legend() {
   } = useDisclosure();
   const unhideCancelRef = useRef<HTMLButtonElement>(null);
 
-  const statusColorItems = Object.entries(statusColors);
+  // Status colours and visibility are kept for each container, as their
+  // statuses differ.
+  const canSaveStatuses = !!container;
+
+  const hiddenCount = statuses.filter(
+    (status) => hiddenStatuses[status],
+  ).length;
 
   const colorsAreCustomised = !(
-    deepEquals(statusColors, defaultStatusColors) &&
-    deepEquals(additionalColors, additionalColorDefaults)
+    statuses.every(
+      (status) => statusColors[status] === defaultStatusColors[status],
+    ) && deepEquals(additionalColors, additionalColorDefaults)
   );
+
+  function saveStatusColor(status: string, color: string) {
+    // Starts from the colours in use, so that saving the first colour for a
+    // container keeps any that were kept for every container together.
+    saveStatusColorOverrides({
+      ...statusColorOverrides,
+      [status]: color,
+    });
+  }
+
+  function saveIsHidden(
+    status: string,
+    isHidden: boolean,
+    isSolo: boolean,
+    isCtrlPressed: boolean,
+  ) {
+    let newHidden = { ...hiddenStatuses };
+
+    if (isCtrlPressed) {
+      if (isSolo) {
+        newHidden = {};
+      } else {
+        statuses.forEach((otherStatus) => {
+          if (otherStatus === status) {
+            delete newHidden[otherStatus];
+          } else {
+            newHidden[otherStatus] = true;
+          }
+        });
+      }
+    } else if (isHidden) {
+      delete newHidden[status];
+    } else {
+      newHidden[status] = true;
+    }
+
+    saveHiddenStatuses(newHidden);
+  }
 
   return (
     <Flex direction="column">
-      {statusColorItems.map(([label, color], index) => {
-        const isSolo =
-          !hiddenStatuses[label] &&
-          Object.keys(hiddenStatuses).length ===
-            Object.keys(statusColors).length - 1;
+      {!canSaveStatuses && (
+        <Text fontSize="sm" color="gray.500">
+          Choose a {terms.container} to set its {terms.status} colours.
+        </Text>
+      )}
+      {statuses.map((status) => {
+        const isHidden = !!hiddenStatuses[status];
+        const isSolo = !isHidden && hiddenCount === statuses.length - 1;
 
         return (
           <LegendItem
-            key={index}
-            label={label}
-            color={color}
-            colors={statusColors}
-            isSolo={isSolo}
-            saveColors={saveStatusColors}
+            key={status}
+            label={status}
+            color={statusColors[status]}
             terms={terms}
-            isHidden={!!hiddenStatuses[label]}
-            saveIsHidden={(isHidden, isCtrlPressed) => {
-              // TODO: hiddenStatuses could in fact be an array rather than an object.
-              let newHidden = { ...hiddenStatuses };
-
-              if (isCtrlPressed) {
-                if (isSolo) {
-                  newHidden = {};
-                } else {
-                  Object.keys(statusColors).forEach((status) => {
-                    if (status === label) {
-                      delete newHidden[status];
-                    } else {
-                      newHidden[status] = true;
-                    }
-                  });
-                }
-              } else {
-                if (isHidden) {
-                  delete newHidden[label];
-                } else {
-                  newHidden[label] = true;
-                }
-              }
-
-              console.log("newHidden", newHidden);
-
-              saveHiddenStatuses(newHidden);
-            }}
+            isSolo={isSolo}
+            saveColor={
+              canSaveStatuses
+                ? (color) => saveStatusColor(status, color)
+                : undefined
+            }
+            isHidden={canSaveStatuses ? isHidden : undefined}
+            saveIsHidden={(isHidden, isCtrlPressed) =>
+              saveIsHidden(status, isHidden, isSolo, isCtrlPressed)
+            }
           />
         );
       })}
       <hr />
       {
         // Iterate over the defaults to handle name changes.
-        Object.keys(additionalColorDefaults).map((label, index) => {
-          const color =
-            additionalColors[label] || additionalColorDefaults[label];
+        Object.keys(additionalColorDefaults).map((key) => {
+          const color = additionalColors[key] || additionalColorDefaults[key];
           return (
             <LegendItem
-              key={index}
-              label={getAdditionalColorLabel(label, terms)}
-              colorKey={label}
+              key={key}
+              label={getAdditionalColorLabel(key, terms)}
               color={color}
-              colors={additionalColors}
-              saveColors={saveAdditionalColors}
               terms={terms}
+              saveColor={(color) =>
+                saveAdditionalColors({ ...additionalColors, [key]: color })
+              }
             />
           );
         })
       }
-      {Object.keys(hiddenStatuses).length > 0 && (
+      {hiddenCount > 0 && (
         <>
           <hr />
           <Button mt={2} size="sm" colorScheme="blue" onClick={onUnhideOpen}>
@@ -300,7 +333,9 @@ export function Legend() {
             <AlertDialogHeader>Reset colours</AlertDialogHeader>
             <AlertDialogBody>
               This will restore all {terms.status} and issue colours to their
-              defaults. This cannot be undone.
+              defaults
+              {canSaveStatuses ? ` in this ${terms.container}` : ""}. This
+              cannot be undone.
             </AlertDialogBody>
             <AlertDialogFooter>
               <Button ref={resetCancelRef} onClick={onResetClose}>
@@ -310,7 +345,11 @@ export function Legend() {
                 colorScheme="red"
                 ml={3}
                 onClick={() => {
-                  saveStatusColors(defaultStatusColors);
+                  // Empty rather than null, so colours kept for every
+                  // container together aren't used here either.
+                  if (canSaveStatuses) {
+                    saveStatusColorOverrides({});
+                  }
                   saveAdditionalColors(additionalColorDefaults);
                   onResetClose();
                 }}

@@ -36,6 +36,7 @@ import {
   containerAtom,
   currentGraphDataAtom,
   focusedIssueIdAtom,
+  graphStatusesAtom,
   hiddenIssuesAtom,
   externalIssuesAtom,
   hiddenStatusesAtom,
@@ -49,7 +50,7 @@ import {
 import { useProvider } from "../../providers";
 import IssuePreviewPopup from "../IssuePreviewPopup/IssuePreviewPopup";
 import SelectionCountPill from "../SelectionCountPill/SelectionCountPill";
-import type { GraphData } from "../../graph/types";
+import type { GraphData, GraphNodeData } from "../../graph/types";
 
 function LoadingIndicator() {
   const bg = useColorModeValue("white", "gray.800");
@@ -132,6 +133,11 @@ function DroppedEditsDescription({
   );
 }
 
+/** The statuses of the graph's issues, in the order they first come. */
+function getStatuses(graphData: readonly GraphNodeData[]) {
+  return [...new Set(graphData.map(({ status }) => status))];
+}
+
 export default function SVG() {
   const [loading, setLoading] = useState(false);
   // Bumped to fetch the graph again.
@@ -146,6 +152,7 @@ export default function SVG() {
   const setCurrentGraphData = useSetAtom(currentGraphDataAtom);
   const setBaselineGraphData = useSetAtom(baselineGraphDataAtom);
   const setFocusedIssueId = useSetAtom(focusedIssueIdAtom);
+  const setGraphStatuses = useSetAtom(graphStatusesAtom);
 
   const provider = useProvider();
   const APIKey = useAtomValue(APIKeyAtom);
@@ -155,6 +162,8 @@ export default function SVG() {
   const root = useAtomValue(rootAtom);
   const iteration = useAtomValue(iterationAtom);
   const rootKey = useAtomValue(rootKeyAtom);
+  // Says which graph is chosen, to tell fetched data for it apart.
+  const graphKey = JSON.stringify([providerId, container, root, iteration]);
   const hiddenStatuses = useAtomValue(hiddenStatusesAtom);
 
   // Settings fall into three groups. This one changes what's fetched...
@@ -229,6 +238,7 @@ export default function SVG() {
         setSelfContainedIssues(filtered.selfContainedIssues);
       }
       setHiddenIssues(filtered.hiddenIssues);
+      setGraphStatuses(getStatuses(fetchedGraphData));
       setBaselineGraphData(filtered.baseline);
       setCurrentGraphData(filtered.current);
 
@@ -243,6 +253,7 @@ export default function SVG() {
       setExternalIssues,
       setSelfContainedIssues,
       setHiddenIssues,
+      setGraphStatuses,
       setBaselineGraphData,
       setCurrentGraphData,
     ],
@@ -251,7 +262,6 @@ export default function SVG() {
   useEffect(() => {
     // Reloading the same graph, e.g. for a settings change, keeps unapplied
     // dependency edits. They don't carry over to a different graph.
-    const graphKey = JSON.stringify([providerId, container, root, iteration]);
     let pendingEdges: PendingEdges | null = null;
     if (fetchedRef.current?.key === graphKey) {
       pendingEdges = getPendingEdges();
@@ -300,6 +310,7 @@ export default function SVG() {
         }
         fetchingRef.current = null;
         setGraphRootKey(rootKey);
+        setGraphStatuses([]);
         setCurrentGraphData([]);
       })
       .finally(() => {
@@ -338,7 +349,10 @@ export default function SVG() {
     const fetched = fetchedRef.current;
 
     // Nothing fetched yet, or a fetch is under way and will use the new filters.
-    if (!fetched) {
+    // Or the fetched data is for another graph: a different container can
+    // have different hidden statuses, and this runs before the effect that
+    // fetches the chosen graph, which will use them.
+    if (!fetched || fetched.key !== graphKey) {
       return;
     }
 
@@ -350,7 +364,13 @@ export default function SVG() {
     }
 
     showGraph(fetched.graphData, fetched.key, getPendingEdges());
-  }, [showNonEpicIssues, showSelfContainedIssues, hiddenStatuses, showGraph]);
+  }, [
+    showNonEpicIssues,
+    showSelfContainedIssues,
+    hiddenStatuses,
+    showGraph,
+    graphKey,
+  ]);
 
   // The graph stays on screen while it reloads, so the view doesn't jump or
   // flash, but it's dimmed and can't be edited until the new data is in.

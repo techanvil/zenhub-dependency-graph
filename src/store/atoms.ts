@@ -1,9 +1,13 @@
-import { atom, createStore, type PrimitiveAtom } from "jotai";
+import { atom, createStore, type Getter, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { withUndo } from "jotai-history";
 import { appSettingDefaults } from "../constants";
 import { additionalColorDefaults } from "../graph/constants";
-import { atomWithParameterPersistence, atomWithQueryParameter } from "./utils";
+import {
+  atomWithParameterPersistence,
+  atomWithQueryParameter,
+  atomWithScopedPersistence,
+} from "./utils";
 import { toFixedDecimalPlaces } from "../graph/geometry";
 import {
   DEFAULT_PROVIDER_ID,
@@ -11,7 +15,7 @@ import {
   isProviderId,
   providerMetas,
 } from "../providers/meta";
-import type { ProviderId } from "../providers/types";
+import type { ContainerStatus, ProviderId } from "../providers/types";
 import type {
   AppSettings,
   CoordinateOverrides,
@@ -138,32 +142,71 @@ export const rootKeyAtom = atom((get) =>
 
 // --- Statuses ---
 
+/** The current container's statuses, in order, once the provider has them. */
+export const containerStatusesAtom = atom<readonly ContainerStatus[]>([]);
+
 /**
- * Status colours, by status. The query parameter and storage key keep the
- * names they had before there were other providers.
+ * The statuses of the graph's issues as fetched, before filters remove any
+ * (e.g. hidden statuses, which mustn't leave the legend).
  */
-export const statusColorsAtom = atomWithParameterPersistence<StatusColors>(
-  "pipelineColors",
-  // Only Zenhub has had status colours so far.
-  providerMetas.zenhub.defaultStatusColors,
+export const graphStatusesAtom = atom<readonly string[]>([]);
+
+/** Settings that are kept for each provider and container. */
+function getStatusScope(get: Getter) {
+  const container = get(containerAtom);
+  return container ? `${get(providerIdAtom)}-${container}` : null;
+}
+
+function getBootstrapStatusScope() {
+  const url = new URL(window.location.href);
+  const providerId = url.searchParams.get("source") ?? DEFAULT_PROVIDER_ID;
+  const container = url.searchParams.get("workspace");
+  return container ? `${getProviderMeta(providerId).id}-${container}` : null;
+}
+
+// Before they were kept for each provider and container, Zenhub's status
+// settings were kept for every workspace together, under these keys.
+export function getLegacyStatusStorageKey(legacyKey: string) {
+  return (scope: string) => (scope.startsWith("zenhub-") ? legacyKey : null);
+}
+
+/**
+ * The colours the user has chosen for statuses, by status, for the current
+ * provider and container. Null if none have been chosen there. See
+ * src/store/status-colors.ts for the colours used.
+ */
+export const statusColorOverridesAtom = atomWithScopedPersistence<StatusColors>(
+  "statusColors",
   {
-    bootstrapOptions: {
-      isObject: true,
+    getScope: getStatusScope,
+    getBootstrapScope: getBootstrapStatusScope,
+    getStorageKey: (scope) => `statusColors-${scope}`,
+    legacy: {
+      param: "pipelineColors",
+      getStorageKey: getLegacyStatusStorageKey("pipelineColors"),
     },
   },
 );
 
-/** The statuses whose issues are hidden. */
-export const hiddenStatusesAtom = atomWithParameterPersistence<
+const hiddenStatusesStorageAtom = atomWithScopedPersistence<
   Record<string, boolean>
->(
-  "pipelineHidden",
-  {},
-  {
-    bootstrapOptions: {
-      isObject: true,
-    },
+>("hiddenStatuses", {
+  getScope: getStatusScope,
+  getBootstrapScope: getBootstrapStatusScope,
+  getStorageKey: (scope) => `hiddenStatuses-${scope}`,
+  legacy: {
+    param: "pipelineHidden",
+    getStorageKey: getLegacyStatusStorageKey("pipelineHidden"),
   },
+});
+
+const noHiddenStatuses: Record<string, boolean> = {};
+
+/** The statuses whose issues are hidden, for the current container. */
+export const hiddenStatusesAtom = atom(
+  (get) => get(hiddenStatusesStorageAtom) ?? noHiddenStatuses,
+  (_get, set, hiddenStatuses: Record<string, boolean>) =>
+    set(hiddenStatusesStorageAtom, hiddenStatuses),
 );
 
 export const additionalColorsAtom = atomWithParameterPersistence<

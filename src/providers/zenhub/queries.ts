@@ -39,6 +39,7 @@ export const getRepoAndPipelinesQueryDocument = graphql(`
       pipelinesConnection {
         nodes {
           id
+          name
         }
       }
     }

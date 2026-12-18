@@ -28,6 +28,8 @@ import {
 } from "./store/atoms";
 import type { AppAuthentication, AppPanel } from "./app-types";
 import { useColorModeSync } from "./hooks/useColorModeSync";
+import { useContainerStatuses } from "./hooks/useContainerStatuses";
+import { useSyncScopedParameters } from "./hooks/useSyncScopedParameters";
 
 // Responsive popover styling. See https://github.com/chakra-ui/chakra-ui/issues/2609
 export const theme = extendTheme({
@@ -67,6 +69,8 @@ interface AppProps {
 
 function AppContent({ authentication, panel }: AppProps) {
   useColorModeSync();
+  useContainerStatuses();
+  useSyncScopedParameters();
 
   const { isOpen, onOpen, onClose } = useDisclosure();
 
