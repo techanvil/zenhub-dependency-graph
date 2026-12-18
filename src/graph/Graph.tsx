@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { Box, Text } from "@chakra-ui/react";
 
@@ -40,6 +47,13 @@ import { getSelectionRect, useLasso, type Rect } from "./hooks/useLasso";
 import { useNodeDrag, type NodeDrag } from "./hooks/useNodeDrag";
 import { useDependencyEdit } from "./hooks/useDependencyEdit";
 import { EditOverlay, EditUnderlay } from "./DependencyEditLayers";
+import { ExitingGraph, type GraphFrame } from "./ExitingGraph";
+import {
+  getTimingStyle,
+  planEnter,
+  planExit,
+  type GraphTransitionPlan,
+} from "./transition";
 import type { CoordinateOverrides, GraphNodeData } from "./types";
 
 // Grace period before hiding a node's info icon once the pointer leaves it, so
@@ -48,6 +62,43 @@ const INFO_ICON_HIDE_DELAY = 300;
 const FADED_OPACITY = 0.3;
 
 const emptyGraphData: GraphNodeData[] = [];
+
+interface GraphTransition {
+  exit: { frame: GraphFrame; plan: GraphTransitionPlan } | null;
+  enter: GraphTransitionPlan;
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * The animation from the last graph shown to the new one: the old one unwinds,
+ * then the new one builds. With reduced motion, the new one just fades in.
+ */
+function createTransition(
+  lastFrame: GraphFrame | null,
+  layout: GraphLayout,
+): GraphTransition {
+  const reduced = prefersReducedMotion();
+  const exitFrame =
+    !reduced && lastFrame?.layout.nodes.length ? lastFrame : null;
+
+  const exit = exitFrame && {
+    frame: exitFrame,
+    plan: planExit(
+      exitFrame.layout.nodes.map(({ id }) => id),
+      exitFrame.layout.links,
+    ),
+  };
+
+  const nodeIds = layout.nodes.map(({ id }) => id);
+  const enter = reduced
+    ? planEnter(nodeIds, [], 0)
+    : planEnter(nodeIds, layout.links, exit?.plan.endMs ?? 0);
+
+  return { exit, enter };
+}
 const emptyPositions: CoordinateOverrides = {};
 
 /** The ids of the issue and the issues it blocks or is blocked by. */
@@ -182,9 +233,11 @@ function getSelectionOutline(
 type GraphProps = {
   /** The epic the graph data belongs to. */
   epic: number | "" | null;
+  /** Whether new graph data is being fetched. */
+  loading?: boolean;
 };
 
-export default function Graph({ epic }: GraphProps) {
+export default function Graph({ epic, loading = false }: GraphProps) {
   // Every dependency, which edits are made to...
   const graphData = useAtomValue(currentGraphDataAtom) ?? emptyGraphData;
   // ...and those shown, which are laid out.
@@ -209,6 +262,7 @@ export default function Graph({ epic }: GraphProps) {
   const popupState = useAtomValue(issuePreviewPopupAtom);
 
   const {
+    animateGraphChanges,
     highlightRelatedIssues,
     showGrid,
     showIssueDetails,
@@ -259,10 +313,39 @@ export default function Graph({ epic }: GraphProps) {
 
   const { dims, colorMap } = layout;
 
+  // --- Switching epic ---
+
+  // What was last drawn, to animate away when the epic changes.
+  const lastFrameRef = useRef<GraphFrame | null>(null);
+  const [transitionEpic, setTransitionEpic] = useState(epic);
+  const [transition, setTransition] = useState<GraphTransition | null>(null);
+
+  if (epic !== transitionEpic) {
+    // Set while rendering, so the new graph's first paint is already animated.
+    setTransitionEpic(epic);
+    setTransition(
+      animateGraphChanges
+        ? createTransition(lastFrameRef.current, layout)
+        : null,
+    );
+  }
+
+  useEffect(() => {
+    if (!transition) return;
+
+    const timeout = setTimeout(
+      () => setTransition(null),
+      transition.enter.endMs + 50,
+    );
+    return () => clearTimeout(timeout);
+  }, [transition]);
+
   const zoom = useZoom<SVGSVGElement>({
     contentWidth: layout.width,
     contentHeight: layout.height,
     resetKey: epic,
+    // Ease to the new graph as the old one unwinds.
+    resetDuration: transition?.exit?.plan.endMs ?? 0,
   });
 
   const ctrlDown = useCtrlKey();
@@ -522,6 +605,12 @@ export default function Graph({ epic }: GraphProps) {
     [displayLayout, drag],
   );
 
+  useLayoutEffect(() => {
+    lastFrameRef.current = { layout: displayLayout, edges };
+  }, [displayLayout, edges]);
+
+  const enterPlan = transition?.enter;
+
   const dropTargetRect = getDropTargetRect(layout, drag, !!snapToGrid);
   const selectionRect =
     lasso.lassoRect ||
@@ -557,10 +646,19 @@ export default function Graph({ epic }: GraphProps) {
           userSelect: "none",
           // Pointer drags are ours, not the browser's to scroll with.
           touchAction: "none",
+          // Nothing to edit until the new graph has built.
+          pointerEvents: transition ? "none" : undefined,
         }}
         // Stop the browser dragging issue links, which would cancel our drag.
         onDragStart={(event) => event.preventDefault()}
-        className={ctrlDown ? "zdg-dependency-edit-mode" : undefined}
+        className={
+          [
+            ctrlDown && "zdg-dependency-edit-mode",
+            loading && animateGraphChanges && "zdg-loading",
+          ]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
         onPointerDown={lasso.onBackgroundPointerDown}
       >
         <defs>
@@ -613,6 +711,18 @@ export default function Graph({ epic }: GraphProps) {
             <Outline className="zdg-drop-target" rect={dropTargetRect} />
           )}
 
+          {transition?.exit && (
+            <ExitingGraph
+              frame={transition.exit.frame}
+              plan={transition.exit.plan}
+              pipelineColors={pipelineColors}
+              sprintOutlineColor={additionalColors["Selected sprint"]}
+              showIssueDetails={!!showIssueDetails}
+              showIssueEstimates={!!showIssueEstimates}
+              showIssueSprints={!!showIssueSprints}
+            />
+          )}
+
           <g className="zdg-edges">
             {edges.map(({ key, sourceId, targetId, geometry }) => (
               <EdgeLine
@@ -622,6 +732,8 @@ export default function Graph({ epic }: GraphProps) {
                 geometry={geometry}
                 opacity={edgeOpacity(sourceId, targetId)}
                 hidden={isHiddenForRetarget(sourceId, targetId)}
+                animationClassName={enterPlan && "zdg-line-enter"}
+                animationStyle={getTimingStyle(enterPlan?.edges.get(key))}
               />
             ))}
 
@@ -656,60 +768,85 @@ export default function Graph({ epic }: GraphProps) {
           <g className="zdg-nodes">
             {orderedNodes.map(({ id, x, y, data }) => {
               const overlapOpacity = layout.overlapOpacities[id] || 1;
+              const enterTiming = enterPlan?.nodes.get(id);
 
               return (
-                <GraphNode
+                <g
                   key={id}
-                  data={data}
-                  x={x}
-                  y={y}
-                  rectWidth={dims.rectWidth}
-                  rectHeight={dims.rectHeight}
-                  fill={getNodeColor(data, pipelineColors, colorMap)}
-                  textColor={getNodeTextColor(data, pipelineColors, colorMap)}
-                  sprintOutlineColor={additionalColors["Selected sprint"]}
-                  opacity={
-                    relatedIds && !relatedIds.has(id)
-                      ? FADED_OPACITY
-                      : overlapOpacity
+                  className={enterTiming && "zdg-node-enter"}
+                  style={
+                    enterTiming && {
+                      ...getTimingStyle(enterTiming),
+                      transformOrigin: `${x}px ${y}px`,
+                    }
                   }
-                  showIssueDetails={!!showIssueDetails}
-                  showIssueEstimates={!!showIssueEstimates}
-                  showIssueSprints={!!showIssueSprints}
-                  showInfoIcon={!!showIssuePreviews}
-                  infoIconVisible={
-                    infoIconId === id && !(ctrlDown && hoveredId === id)
-                  }
-                  isSelected={selectedIds.has(id)}
-                  isDragging={!!drag?.ids.has(id)}
-                  isSearchMatch={
-                    focusedIssueId != null && String(focusedIssueId) === id
-                  }
-                  isDropTarget={edit.drag?.dropTargetId === id}
-                  showDependencyHandle={
-                    ctrlDown && hoveredId === id && !edit.drag && !drag
-                  }
-                  onPointerEnter={onNodePointerEnter}
-                  onPointerLeave={onNodePointerLeave}
-                  onPointerDown={onNodePointerDown}
-                  onInfoIconClick={onInfoIconClick}
-                  onDependencyHandlePointerDown={edit.onNodeHandlePointerDown}
-                />
+                >
+                  <GraphNode
+                    data={data}
+                    x={x}
+                    y={y}
+                    rectWidth={dims.rectWidth}
+                    rectHeight={dims.rectHeight}
+                    fill={getNodeColor(data, pipelineColors, colorMap)}
+                    textColor={getNodeTextColor(data, pipelineColors, colorMap)}
+                    sprintOutlineColor={additionalColors["Selected sprint"]}
+                    opacity={
+                      relatedIds && !relatedIds.has(id)
+                        ? FADED_OPACITY
+                        : overlapOpacity
+                    }
+                    showIssueDetails={!!showIssueDetails}
+                    showIssueEstimates={!!showIssueEstimates}
+                    showIssueSprints={!!showIssueSprints}
+                    showInfoIcon={!!showIssuePreviews}
+                    infoIconVisible={
+                      infoIconId === id && !(ctrlDown && hoveredId === id)
+                    }
+                    isSelected={selectedIds.has(id)}
+                    isDragging={!!drag?.ids.has(id)}
+                    isSearchMatch={
+                      focusedIssueId != null && String(focusedIssueId) === id
+                    }
+                    isDropTarget={edit.drag?.dropTargetId === id}
+                    showDependencyHandle={
+                      ctrlDown && hoveredId === id && !edit.drag && !drag
+                    }
+                    onPointerEnter={onNodePointerEnter}
+                    onPointerLeave={onNodePointerLeave}
+                    onPointerDown={onNodePointerDown}
+                    onInfoIconClick={onInfoIconClick}
+                    onDependencyHandlePointerDown={edit.onNodeHandlePointerDown}
+                  />
+                </g>
               );
             })}
           </g>
 
           <g className="zdg-graph-arrows">
-            {edges.map(({ key, sourceId, targetId, geometry, endColor }) => (
-              <EdgeArrow
-                key={key}
-                geometry={geometry}
-                color={endColor}
-                arrowSize={dims.arrowSize}
-                opacity={edgeOpacity(sourceId, targetId)}
-                hidden={isHiddenForRetarget(sourceId, targetId)}
-              />
-            ))}
+            {edges.map(({ key, sourceId, targetId, geometry, endColor }) => {
+              const enterTiming = enterPlan?.arrows.get(key);
+
+              return (
+                <g
+                  key={key}
+                  className={enterTiming && "zdg-arrow-enter"}
+                  style={
+                    enterTiming && {
+                      ...getTimingStyle(enterTiming),
+                      transformOrigin: `${geometry.tip[0]}px ${geometry.tip[1]}px`,
+                    }
+                  }
+                >
+                  <EdgeArrow
+                    geometry={geometry}
+                    color={endColor}
+                    arrowSize={dims.arrowSize}
+                    opacity={edgeOpacity(sourceId, targetId)}
+                    hidden={isHiddenForRetarget(sourceId, targetId)}
+                  />
+                </g>
+              );
+            })}
           </g>
 
           <EditOverlay

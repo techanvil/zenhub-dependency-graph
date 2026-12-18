@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  easeCubicInOut,
   select,
   zoom as d3Zoom,
   zoomIdentity,
@@ -22,6 +23,8 @@ interface UseZoomOptions {
   contentHeight: number;
   /** Zoom state is kept while this stays the same, e.g. the epic. */
   resetKey: unknown;
+  /** How long, in ms, to ease to the new fit when `resetKey` changes. */
+  resetDuration?: number;
 }
 
 function getFitTransform(
@@ -59,6 +62,7 @@ export function useZoom<T extends SVGSVGElement>({
   contentWidth,
   contentHeight,
   resetKey,
+  resetDuration = 0,
 }: UseZoomOptions) {
   const svgRef = useRef<T | null>(null);
   const [transform, setTransform] = useState<ZoomTransform>(zoomIdentity);
@@ -66,6 +70,8 @@ export function useZoom<T extends SVGSVGElement>({
 
   const hasInteractedRef = useRef(false);
   const resetKeyRef = useRef(resetKey);
+  const resetDurationRef = useRef(resetDuration);
+  resetDurationRef.current = resetDuration;
   const sizeRef = useRef(size);
   const contentRef = useRef({ contentWidth, contentHeight });
   contentRef.current = { contentWidth, contentHeight };
@@ -124,11 +130,19 @@ export function useZoom<T extends SVGSVGElement>({
   );
 
   const applyTransform = useCallback(
-    (next: ZoomTransform) => {
+    (next: ZoomTransform, duration = 0) => {
       const svg = svgRef.current;
       if (!svg) return;
       // Programmatic, so the zoom handler doesn't count it as interaction.
-      select(svg).call(zoomBehavior.transform, next);
+      if (duration) {
+        select(svg)
+          .transition()
+          .duration(duration)
+          .ease(easeCubicInOut)
+          .call(zoomBehavior.transform, next);
+      } else {
+        select(svg).interrupt().call(zoomBehavior.transform, next);
+      }
     },
     [zoomBehavior],
   );
@@ -140,20 +154,25 @@ export function useZoom<T extends SVGSVGElement>({
     [zoomBehavior],
   );
 
-  const fit = useCallback(() => {
-    const { width, height } = sizeRef.current;
-    const { contentWidth, contentHeight } = contentRef.current;
-    const { transform: fitted, scale } = getFitTransform(
-      width,
-      height,
-      contentWidth,
-      contentHeight,
-    );
+  const fitTo = useCallback(
+    (duration: number) => {
+      const { width, height } = sizeRef.current;
+      const { contentWidth, contentHeight } = contentRef.current;
+      const { transform: fitted, scale } = getFitTransform(
+        width,
+        height,
+        contentWidth,
+        contentHeight,
+      );
 
-    hasInteractedRef.current = false;
-    updateScaleExtent(scale);
-    applyTransform(fitted);
-  }, [applyTransform, updateScaleExtent]);
+      hasInteractedRef.current = false;
+      updateScaleExtent(scale);
+      applyTransform(fitted, duration);
+    },
+    [applyTransform, updateScaleExtent],
+  );
+
+  const fit = useCallback(() => fitTo(0), [fitTo]);
 
   const zoomBy = useCallback(
     (factor: number) => {
@@ -225,9 +244,11 @@ export function useZoom<T extends SVGSVGElement>({
     const previousSize = sizeRef.current;
     sizeRef.current = size;
 
+    let duration = 0;
     if (resetKeyRef.current !== resetKey) {
       resetKeyRef.current = resetKey;
       hasInteractedRef.current = false;
+      duration = resetDurationRef.current;
     }
 
     if (!size.width || !size.height) {
@@ -242,7 +263,7 @@ export function useZoom<T extends SVGSVGElement>({
     );
 
     if (!hasInteractedRef.current) {
-      fit();
+      fitTo(duration);
       return;
     }
 
@@ -262,7 +283,7 @@ export function useZoom<T extends SVGSVGElement>({
     contentWidth,
     contentHeight,
     resetKey,
-    fit,
+    fitTo,
     applyTransform,
     updateScaleExtent,
   ]);

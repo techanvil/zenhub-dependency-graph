@@ -374,6 +374,13 @@ export default function SettingsModal({ isOpen, onClose }) {
                     settings={s}
                     onChange={updateAppSettings}
                   />
+                  <SwitchSetting
+                    label="Animate graph changes"
+                    tooltip="Animate the switch from one epic's graph to the next, and show dependencies flowing while a graph loads."
+                    settingKey="animateGraphChanges"
+                    settings={s}
+                    onChange={updateAppSettings}
+                  />
                 </SettingsCard>
 
                 <SectionHeading>Export</SectionHeading>

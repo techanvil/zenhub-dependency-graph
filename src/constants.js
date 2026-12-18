@@ -10,5 +10,6 @@ export const appSettingDefaults = {
   showNonEpicBlockedIssues: false,
   showIssuePreviews: true,
   highlightRelatedIssues: true,
+  animateGraphChanges: true,
   includeBackgroundWhenExporting: false,
 };

@@ -405,7 +405,7 @@ export default function SVG() {
         transition="opacity 0.2s"
         aria-busy={loading}
       >
-        <Graph epic={graphEpic} />
+        <Graph epic={graphEpic} loading={loading} />
       </Box>
       {loading && <LoadingIndicator />}
       <IssuePreviewPopup />

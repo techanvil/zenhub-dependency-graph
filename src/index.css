@@ -161,3 +161,131 @@ code {
   stroke: var(--zdg-drop-hover-stroke);
   stroke-width: 2;
 }
+
+/*
+ * Switching epic: the old graph unwinds from the bottom up, then the new one
+ * builds from the top down. Graph.tsx sets each element's --zdg-delay and
+ * --zdg-duration from src/graph/transition.ts.
+ */
+.zdg-node-enter {
+  animation: zdg-node-enter var(--zdg-duration) cubic-bezier(0.34, 1.4, 0.64, 1)
+    var(--zdg-delay) both;
+}
+
+.zdg-node-exit {
+  animation: zdg-node-exit var(--zdg-duration) ease-in var(--zdg-delay) both;
+}
+
+/* Lines have pathLength="1" while they animate, so a dash of 1 is the line. */
+.zdg-line-enter {
+  stroke-dasharray: 1;
+  animation: zdg-line-draw var(--zdg-duration) ease-in-out var(--zdg-delay) both;
+}
+
+.zdg-line-exit {
+  stroke-dasharray: 1;
+  animation: zdg-line-retract var(--zdg-duration) ease-in var(--zdg-delay) both;
+}
+
+.zdg-arrow-enter {
+  animation: zdg-arrow-enter var(--zdg-duration)
+    cubic-bezier(0.34, 1.6, 0.64, 1) var(--zdg-delay) both;
+}
+
+.zdg-arrow-exit {
+  animation: zdg-fade-out var(--zdg-duration) ease-in var(--zdg-delay) both;
+}
+
+@keyframes zdg-node-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes zdg-node-exit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes zdg-line-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* A positive offset hides the far end first, so the line pulls back to its source. */
+@keyframes zdg-line-retract {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes zdg-arrow-enter {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes zdg-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes zdg-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* While a graph loads, its dependencies flow from blocker to blocked. Lines
+   still drawing in or retracting keep their own animation. */
+.zdg-loading .zdg-line:not(.zdg-line-enter):not(.zdg-line-exit) {
+  stroke-dasharray: 6 4;
+  animation: zdg-ants 0.6s linear infinite;
+}
+
+@keyframes zdg-ants {
+  from {
+    stroke-dashoffset: 10;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zdg-node-enter,
+  .zdg-arrow-enter,
+  .zdg-line-enter {
+    stroke-dasharray: none;
+    animation: zdg-fade-in 0.2s ease-out both;
+  }
+
+  .zdg-loading .zdg-line:not(.zdg-line-enter):not(.zdg-line-exit) {
+    stroke-dasharray: none;
+    animation: none;
+  }
+}
