@@ -1,7 +1,7 @@
 /**
  * Chooses the GitHub project, iteration and parent issue to graph.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Box, FormControl } from "@chakra-ui/react";
 import { CreatableSelect, Select } from "chakra-react-select";
@@ -18,6 +18,7 @@ import {
 import { sortOptions, type Option } from "../../components/ScopePicker/options";
 import {
   RootIssueSelect,
+  useSelectRoot,
   type RootOption,
 } from "../../components/ScopePicker/RootIssueSelect";
 import {
@@ -61,6 +62,13 @@ export default function GitHubScopePicker() {
   const { showClosedEpics } = useAtomValue(appSettingsAtom);
   const [container, saveContainer] = useAtom(containerAtom);
   const root = useAtomValue(rootAtom);
+  const selectRoot = useSelectRoot();
+
+  // Set on choosing another project, to keep the parent issue only if it's
+  // one of the project's, once they're known.
+  const checkRootRef = useRef(false);
+  const rootRef = useRef(root);
+  rootRef.current = root;
   const [iteration, saveIteration] = useAtom(iterationAtom);
   const setRootIssueTitle = useSetAtom(rootIssueTitleAtom);
 
@@ -116,6 +124,18 @@ export default function GitHubScopePicker() {
 
     getParentIssues(project.id, controller.signal)
       .then((parentIssues) => {
+        if (checkRootRef.current) {
+          checkRootRef.current = false;
+
+          const chosenRoot = rootRef.current;
+          if (
+            chosenRoot &&
+            !parentIssues.some(({ ref }) => ref === chosenRoot)
+          ) {
+            selectRoot("");
+          }
+        }
+
         setRootOptions(
           parentIssues
             .filter(({ isClosed }) => showClosedEpics || !isClosed)
@@ -129,6 +149,20 @@ export default function GitHubScopePicker() {
 
     return () => controller.abort("getParentIssues");
   }, [project, showClosedEpics]);
+
+  // An iteration that isn't the project's, e.g. after choosing another
+  // project, can't be shown or cleared in its select, so clear it.
+  useEffect(() => {
+    if (
+      project &&
+      iteration &&
+      !project.iterationField?.iterations.some(
+        ({ title }) => title === iteration,
+      )
+    ) {
+      saveIteration("");
+    }
+  }, [project, iteration, saveIteration]);
 
   // Show the chosen root issue's title, from the list, or else fetched.
   useEffect(() => {
@@ -164,6 +198,13 @@ export default function GitHubScopePicker() {
 
     return () => controller.abort("getIssueTitle");
   }, [APIKey, root, rootOptions]);
+
+  function chooseProject(projectRef: string) {
+    if (projectRef === container) return;
+
+    checkRootRef.current = true;
+    saveContainer(projectRef);
+  }
 
   const projectOptions = useMemo(
     () =>
@@ -206,11 +247,11 @@ export default function GitHubScopePicker() {
               `Use project ${formatProjectRef(parseProjectRef(input)!)}`
             }
             onCreateOption={(input) => {
-              saveContainer(formatProjectRef(parseProjectRef(input)!));
+              chooseProject(formatProjectRef(parseProjectRef(input)!));
             }}
             onChange={(option) => {
               if (!option) return;
-              saveContainer(option.value);
+              chooseProject(option.value);
             }}
           />
         </Box>
